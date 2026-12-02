@@ -21,6 +21,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      - name: Install Node Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Personal-home layout, async transitions and review contracts
+        run: node --test tests/frontend/player-walkthrough.test.mjs tests/frontend/player-layout-followup.test.mjs tests/frontend/scoring-activity-review.test.mjs
       - name: Build frontends with production deployment environment
         run: npm run build
         env:
