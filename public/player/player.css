@@ -190,8 +190,7 @@ html[data-theme=light] .game-drawer .drawer-close{color:#163151;background:linea
 .session-survey,#general-feedback{height:clamp(320px,55dvh,560px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:20px 14px 20px 2px;align-content:start;min-width:0}
 .session-survey>* ,#general-feedback>*{min-width:0}
 .session-survey label,#general-feedback label{overflow-wrap:anywhere}
-#player-content[data-account-tab=feedback] #account-content{height:clamp(440px,calc(100dvh - var(--player-header-height,100px) - 180px),820px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable}
-#player-content[data-account-tab=feedback] #account-content:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+#account-body:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 html[data-theme=light] .feedback-overview select,html[data-theme=light] .session-survey select,html[data-theme=light] #general-feedback select{background:#f6fbff;color:#163151;border-color:#9bbbd8}
 @media(max-width:700px){
  .idle-card{padding:24px 16px}.select-card{min-height:360px}.select-card strong{font-size:34px;letter-spacing:3px}.select-card>span:last-of-type{font-size:13px;letter-spacing:0}
@@ -221,7 +220,6 @@ html[data-theme=light] .feedback-overview select,html[data-theme=light] .session
 .activity-code-result-label{margin-bottom:0;color:var(--muted)}
 .session-list{border-top:1px solid var(--line)}.session-list>.session-row{border-bottom:1px solid var(--line)}
 html[data-theme=light] .game-drawer select,html[data-theme=light] .game-drawer textarea{background:#f6fbff;color:#163151;border-color:#9bbbd8}
-#player-content[data-account-tab=feedback] #account-content{height:auto;min-height:360px;max-height:none;overflow:visible}
 @media(max-width:1000px){.session-row{grid-template-columns:52px minmax(0,1fr);gap:18px}.session-row-actions{grid-column:2;flex-wrap:wrap}.session-summary-grid{grid-template-columns:1fr}}
 @media(max-width:540px){.session-row{grid-template-columns:40px minmax(0,1fr);gap:12px}.session-row-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:8px}.session-row-actions .button{font-size:13px;padding:10px 5px}.session-summary-dialog,.activity-config-dialog{width:calc(100vw - 20px);padding:20px 16px}.session-row-info p{font-size:13px;gap:8px}.age-range{gap:8px}}
 
@@ -234,3 +232,110 @@ html[data-theme=light] .game-drawer select,html[data-theme=light] .game-drawer t
 .card-selection-picker .drawer-close{min-width:44px}
 .card-selection-picker #card-list{flex:1 1 0px;min-height:150px;max-height:none;margin-top:8px;overflow:auto;overscroll-behavior:contain}
 @media(max-width:700px){.card-selection-picker .picker-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.card-selection-picker .picker-filters button{grid-column:1/-1}.card-selection-picker input,.card-selection-picker select{font-size:16px}}
+
+/* Two-part records have no icon column. Keep long titles in the flexible track. */
+.list-row.detail-row { grid-template-columns: minmax(0,1fr) auto; gap:24px; }
+.detail-row > :first-child { min-width:0; }
+.detail-row > .button { grid-column:auto; justify-self:end; white-space:nowrap; }
+.detail-row details { margin-top:10px; }
+.detail-row summary { color:var(--cyan); cursor:pointer; }
+.account-section-head { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-bottom:28px; }
+.account-section-head h1 { margin:0; font-size:28px; }
+.account-section-head .toolbar { margin:0; flex-wrap:wrap; }
+.created-activity-list { display:grid; gap:16px; }
+.created-activity-list .surface { margin:0; padding:24px; }
+.created-activity-list h3 { margin:0; overflow-wrap:anywhere; }
+.learning-action { flex-shrink:0; max-width:100%; }
+.learning-link.is-unavailable { background:var(--line); color:var(--muted); border-color:var(--line); box-shadow:none; }
+#learning-notice { font-size:13px; max-width:260px; margin:10px 0 0; }
+#learning-notice:empty { display:none; }
+@media(max-width:700px) {
+ .list-row.detail-row { grid-template-columns:minmax(0,1fr); gap:16px; }
+ .detail-row > .button { grid-column:1; justify-self:start; }
+ .account-section-head { align-items:flex-start; flex-direction:column; gap:18px; }
+ .account-section-head .toolbar { justify-content:flex-start; }
+}
+
+/* Personal-home layout contract: persistent shell, shared heading, one scroll owner. */
+.stage:before { position:fixed; height:100dvh; bottom:auto; pointer-events:none; }
+#player-content[data-view=me] .account-frame {
+  display:flex; flex-direction:column; height:clamp(460px,calc(100dvh - 236px),820px);
+  min-height:0; overflow:hidden; padding:28px 32px 16px;
+}
+.account-frame > .account-section-head {
+  flex:none; min-height:64px; margin:0 0 24px; gap:20px;
+}
+.account-frame .account-section-head h1 { font-size:26px; font-weight:600; line-height:1.4; letter-spacing:.02em; margin:0; }
+.account-frame #account-actions { min-height:42px; }
+.account-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:2px 8px 12px 2px; }
+.account-body > .content-loading { margin:0; }
+.account-body > #page-error { margin:8px 0 0; }
+.account-body .learning-entry h2 { font-size:20px; margin:0 0 12px; }
+.account-body .learning-grid { gap:16px; margin-top:16px; }
+.account-body .learning-action { position:relative; width:260px; padding-bottom:40px; }
+.account-body #learning-notice { position:absolute; top:100%; margin-top:-32px; width:260px; max-width:100%; }
+.site-footer { position:relative; z-index:0; }
+/* Determine modal geometry before loading, retain its header, scroll only its body. */
+.game-drawer.personal-dialog {
+  inset:32px 0 auto; margin:0 auto; width:min(720px,calc(100vw - 40px));
+  height:min(720px,calc(100dvh - 64px)); max-height:calc(100dvh - 64px);
+  padding:28px; display:flex; flex-direction:column; overflow:hidden;
+}
+.game-drawer.personal-dialog:not([open]) { display:none; }
+.game-drawer.personal-dialog[data-layout=wide] { width:min(1040px,calc(100vw - 40px)); }
+.game-drawer.personal-dialog > .drawer-head h2 { font-size:24px; font-weight:600; line-height:1.4; letter-spacing:.02em; margin:0; }
+.personal-dialog > .drawer-head { flex:none; min-height:59px; margin:0 0 20px; }
+.personal-dialog > .dialog-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:0 8px 4px 0; }
+.personal-dialog .dialog-body > :first-child { margin-top:0; }
+.personal-dialog .dialog-body > .content-list { border-top:0; }
+/* Shared reading scale for personal pages and their dialogs. */
+.account-frame,.personal-dialog { font-size:16px; line-height:1.75; }
+#player-content[data-view=me] .account-tabs button { font-size:15px; line-height:1.5; }
+.account-body .surface { padding:24px; }
+.account-body .surface h2 { font-size:20px; font-weight:600; line-height:1.5; margin:0 0 16px; }
+.account-body .surface h3,.personal-dialog .dialog-body h3 { font-size:18px; font-weight:600; line-height:1.5; margin:0 0 12px; }
+.account-body .profile-grid { gap:20px; }
+.account-body .profile-grid .surface+.surface { margin-top:20px; }
+.account-body .avatar { width:48px; height:48px; font-size:24px; margin-bottom:16px; }
+.account-body p,.personal-dialog .dialog-body p { line-height:1.75; margin:0 0 16px; }
+.account-body .profile-caption,.account-body .learning-entry p,.account-body .list-row p,
+.personal-dialog .list-row p,.personal-dialog .section-caption,.personal-dialog .session-summary-meta { font-size:14px; line-height:1.7; }
+.account-body .facts { margin:20px 0 0; }
+.account-body .facts dt,.account-body .facts dd { font-size:14px; line-height:1.7; }
+.account-body .facts div { padding:12px 0; }
+.account-body .form-grid { gap:16px; }
+.account-body .form-grid label,.personal-dialog label,.personal-dialog .flow-form label { font-size:14px; line-height:1.6; gap:8px; }
+.account-body input,.personal-dialog input,.personal-dialog select,.personal-dialog textarea { font-size:16px; line-height:1.6; padding:11px 12px; }
+.account-frame .button,.personal-dialog .button { min-height:44px; font-size:15px; font-weight:500; line-height:1.4; padding:10px 16px; }
+.account-body .toolbar,.personal-dialog .toolbar { gap:12px; margin-top:24px; flex-wrap:wrap; }
+.account-body .created-activity-list h3 { margin:0; font-size:18px; line-height:1.5; }
+.account-body .session-row { padding:22px 0; }
+.account-body .session-row-info h3 { font-size:18px; font-weight:600; line-height:1.5; margin:0 0 8px; }
+.account-body .session-row-info p { margin:0; gap:12px; }
+.personal-dialog .detail-row { padding:20px 0; }
+.personal-dialog .detail-row h3 { margin:0; }
+.personal-dialog .detail-row p { margin:8px 0 0; }
+.personal-dialog .detail-row details { margin-top:12px; font-size:14px; line-height:1.7; }
+.personal-dialog .session-summary-grid { gap:24px; margin-top:24px; }
+.personal-dialog .summary-choice { padding:16px 0; }
+.personal-dialog .summary-choice p { margin:12px 0; }
+.personal-dialog .submitted-answer { padding:20px 0; border-bottom:1px solid var(--line); }
+.personal-dialog .submitted-answer p { margin:0; }
+.personal-dialog .flow-form label { margin-bottom:24px; }
+.personal-dialog .flow-form textarea { min-height:120px; }
+.account-body .not-connected { font-size:15px; line-height:1.7; font-weight:400; }
+@media(max-width:700px) {
+  #player-content[data-view=me] .account-frame { height:clamp(420px,calc(100dvh - 260px),720px); padding:20px 16px 12px; }
+  .account-frame > .account-section-head { min-height:92px; gap:8px; margin-bottom:24px; align-items:flex-start; flex-direction:column; justify-content:flex-start; }
+  .account-frame .account-section-head h1 { font-size:24px; }
+  .account-frame,.personal-dialog { font-size:15px; }
+  #player-content[data-view=me] .account-tabs button { font-size:14px; padding:10px 8px; }
+  .account-body .surface { padding:20px; }
+  .account-body .surface h2 { font-size:19px; }
+  .account-body .created-activity-list h3,.account-body .session-row-info h3,.personal-dialog .dialog-body h3 { font-size:17px; }
+  .account-frame .button,.personal-dialog .button { font-size:14px; padding:10px 12px; }
+  .account-body .session-row-actions .button { font-size:13px; padding:10px 5px; }
+  .game-drawer.personal-dialog > .drawer-head h2 { font-size:22px; }
+  .account-body { padding-right:4px; }
+  .game-drawer.personal-dialog,.game-drawer.personal-dialog[data-layout=wide] { inset:16px 0 auto; width:calc(100vw - 24px); height:min(720px,90dvh); max-height:calc(100dvh - 32px); padding:20px 16px; }
+}

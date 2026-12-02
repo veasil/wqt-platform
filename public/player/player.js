@@ -629,15 +629,48 @@ function closeDialog() {
   activeDialog?.remove();
   activeDialog = null;
 }
-function dialog(title, body) {
+function dialog(title, body, { layout = view === "me" ? "standard" : null } = {}) {
   closeDialog();
   activeDialog = document.createElement("dialog");
   activeDialog.className = "game-drawer";
-  activeDialog.innerHTML = `<div class="drawer-head"><h2>${title}</h2><button id="dialog-close" class="drawer-close" aria-label="关闭面板">×</button></div>${body}<p id="dialog-error" role="alert"></p>`;
+  if(layout){activeDialog.classList.add("personal-dialog");activeDialog.dataset.layout=layout;}
+  activeDialog.innerHTML = `<div class="drawer-head"><h2>${title}</h2><button id="dialog-close" class="drawer-close" aria-label="关闭面板">×</button></div>${layout ? `<div class="dialog-body">${body}<p id="dialog-error" role="alert"></p></div>` : `${body}<p id="dialog-error" role="alert"></p>`}`;
   document.body.append(activeDialog);
   $("#dialog-close").onclick = closeDialog;
   activeDialog.showModal();
   activeDialog.addEventListener("close",()=>{clearInterval(feedbackTimer);feedbackTimer=null});
+}
+// These read-only panels share loading, retry and stale-response ownership.
+async function withLoadingDialog(title, work, layout = 'standard') {
+ dialog(title, '', {layout});
+ const panel=activeDialog, pageGeneration=generation;
+ const current=()=>activeDialog===panel && panel.open && generation===pageGeneration;
+ const content=panel.querySelector('.dialog-body');
+ const render=(nextTitle,body)=>{
+  if(!current())return;
+  panel.querySelector('.drawer-head h2').textContent=nextTitle;
+  content.innerHTML=body+'<p id="dialog-error" role="alert"></p>';
+  content.scrollTop=0;
+  panel.removeAttribute('aria-busy');
+ };
+ const run=async()=>{
+  const controller=new AbortController(), cancel=()=>controller.abort();
+  panel.addEventListener('close',cancel,{once:true});
+  panel.setAttribute('aria-busy','true');
+  content.innerHTML=loadingPanel();
+  const read=async(path)=>{
+   const data=await request(path,{signal:controller.signal});
+   if(!current())throw new Error('面板已关闭');
+   return data;
+  };
+  try { await work(read,render); }
+  catch(error) {
+   if(!current())return;
+   render(title,'<div class="content-error"><p role="alert">'+esc(error?.message || '内容暂时无法读取，请重试')+'</p><button class="button" id="retry-dialog">重新读取</button></div>');
+   panel.querySelector('#retry-dialog').onclick=run;
+  } finally {panel.removeEventListener('close',cancel);}
+ };
+ await run();
 }
 function skillFeedback(name,body){
  dialog(name,body+`<div class="feedback-window-foot"><span id="auto-close-note"></span><button id="keep-feedback" class="drawer-action secondary">保持打开</button></div>`);
@@ -937,7 +970,7 @@ async function applyActivityForm(){
  const context=configurationContext();
  const now=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
  dialog('创建活动',`<form id="activity-apply-form"><div class="form-grid">${formField('name','活动名称','','required maxlength="120"')}${formField('location','活动地点','','required maxlength="200"')}${formField('startedAt','活动时间',now,'type="datetime-local" required')}</div>
-   ${configurationFields(context)}<div class="toolbar"><button class="button primary" type="submit">创建活动并获取活动码</button></div></form>`);
+   ${configurationFields(context)}<div class="toolbar"><button class="button primary" type="submit">创建活动并获取活动码</button></div></form>`,{layout:"wide"});
  activeDialog.classList.add('activity-config-dialog');
  const form=$('#activity-apply-form');bindConfiguration(form,context.modes);
  form.onsubmit=e=>{e.preventDefault();safe(async()=>{
@@ -952,41 +985,48 @@ async function applyActivityForm(){
  })};
 }
 async function createdActivities(){
- const data=await request('/api/me/activities/created');dialog('我创建的活动',data.activities.length?`<div class="content-list">${data.activities.map(a=>`<article class="list-row"><div><h3>${esc(a.name)}</h3>${a.status==='active'?`<details><summary>查看活动码</summary><p>${esc(a.activity_code)}</p></details>`:''}<p>${a.status==='pending'||a.status==='pending_approval'?'待审核':a.status==='active'?'已开放':a.status==='rejected'?'已驳回':'已结束'}</p></div><button class="button" data-activity-detail="${esc(a.activity_code)}" ${a.status!=='active'?'disabled':''}>查看活动成绩</button></article>`).join('')}</div>`:emptyPanel('还没有创建的活动','提交的活动申请和审核状态会在这里显示。'));
+ return withLoadingDialog('我创建的活动', async (load,render) => {
+ const data=await load('/api/me/activities/created');render('我创建的活动',data.activities.length?`<div class="content-list">${data.activities.map(a=>`<article class="list-row detail-row"><div><h3>${esc(a.name)}</h3>${a.status==='active'?`<details><summary>查看活动码</summary><p>${esc(a.activity_code)}</p></details>`:''}<p>${a.status==='pending'||a.status==='pending_approval'?'待审核':a.status==='active'?'已开放':a.status==='rejected'?'已驳回':'已结束'}</p></div><button class="button" data-activity-detail="${esc(a.activity_code)}" ${a.status!=='active'?'disabled':''}>查看活动成绩</button></article>`).join('')}</div>`:emptyPanel('还没有创建的活动','提交的活动申请和审核状态会在这里显示。'));
  activeDialog.querySelectorAll('[data-activity-detail]').forEach(b=>b.onclick=()=>safe(async()=>{const result=await request('/api/activities/by-code/'+encodeURIComponent(b.dataset.activityDetail)+'?withSessions=1');dialog('活动成绩',`<h3>${esc(result.activity.name)}</h3>${(result.sessions||[]).map(row=>`<p>${esc(row.location||'场次 '+row.id)} · ${row.final_score==null?'未结算':row.final_score+'分'}</p>`).join('')||note('暂无已结算场次。')}`)}));
+ });
 }
 async function legacySession(id){
  const data=await request('/api/game/session/'+id);dialog('活动记录',`<h3>${esc(data.session.location||'场次 '+id)}</h3><p>${new Date(Number(data.session.started_at)).toLocaleString()} · ${data.session.ended_at?'已结算':'进行中'}</p><p>结算分数：${data.session.final_score??'未结算'}</p><div class="operation-timeline">${data.events.map(e=>{let payload={};try{payload=JSON.parse(e.payload)}catch{}return `<article><div><small>${new Date(Number(e.ts)).toLocaleTimeString()}</small><strong>${esc(payload.cardCode||payload.skill||'场次记录')}</strong><p>${esc(payload.consequence||payload.reason||payload.text||'')}</p></div></article>`}).join('')}</div>`);activeDialog.classList.add('skill-feedback-window');
 }
 async function sessionSummary(id){
+ return withLoadingDialog('查看本局', async (load,render) => {
  let data;
- try{data=await request('/api/player/session/'+id)}catch(error){
+ try{data=await load('/api/player/session/'+id)}catch(error){
   if(error.status!==409)throw error;
-  data=await request('/api/game/session/'+id);data.state=null;
+  data=await load('/api/game/session/'+id);data.state=null;
  }
- dialog('查看本局',sessionSummaryMarkup(data,{escapeHtml:esc,radarMarkup,abilities:names}));
+ render('查看本局',sessionSummaryMarkup(data,{escapeHtml:esc,radarMarkup,abilities:names}));
  activeDialog.classList.add('session-summary-dialog');
+ }, 'wide');
 }
 async function sessionFeedback(id){
- const feedback=await request('/api/me/feedback'),submitted=(feedback.surveys||[]).find(f=>Number(f.session_id)===id);
+ return withLoadingDialog('提交反馈', async (load,render) => {
+ const feedback=await load('/api/me/feedback'),submitted=(feedback.surveys||[]).find(f=>Number(f.session_id)===id);
  if(submitted){
-  dialog('查看反馈',`<p>${esc(submitted.location||'本场活动')} · ${esc(new Date(Number(submitted.created_at)).toLocaleString())}</p>${surveyFields(JSON.parse(submitted.questionnaire_json),JSON.parse(submitted.answers_json),esc,{readOnly:true})}`);
+  render('查看反馈',`<p>${esc(submitted.location||'本场活动')} · ${esc(new Date(Number(submitted.created_at)).toLocaleString())}</p>${surveyFields(JSON.parse(submitted.questionnaire_json),JSON.parse(submitted.answers_json),esc,{readOnly:true})}`);
   activeDialog.classList.add('session-feedback-dialog');return;
  }
- const data=await request('/api/player/feedback'),item=(data.pending||[]).find(s=>Number(s.id)===id);
+ const data=await load('/api/player/feedback'),item=(data.pending||[]).find(s=>Number(s.id)===id);
  if(!item)throw new Error('本场暂无可提交的反馈，请刷新场次列表。');
- dialog('提交反馈',`<h3>${esc(item.location||'本场活动')}</h3><form id="session-feedback-form" class="flow-form">${surveyFields(item.questionnaire,{},esc)}<button class="button primary">提交反馈</button></form>`);
+ render('提交反馈',`<h3>${esc(item.location||'本场活动')}</h3><form id="session-feedback-form" class="flow-form">${surveyFields(item.questionnaire,{},esc)}<button class="button primary">提交反馈</button></form>`);
  activeDialog.classList.add('session-feedback-dialog');
  $('#session-feedback-form').onsubmit=e=>{e.preventDefault();safe(async()=>{
   const submit=e.target.querySelector('button');submit.disabled=true;
   try{await write('/api/player/feedback',{sessionId:id,answers:Object.fromEntries(new FormData(e.target))});closeDialog();await refreshPending();await me('feedback')}
   finally{submit.disabled=false}
  })};
+ });
 }
 async function sessionDocument(id){
- const data=await request('/api/me/files');
+ return withLoadingDialog('复盘文档', async (load,render) => {
+ const data=await load('/api/me/files');
  const reports=(data.files||[]).filter(f=>Number(f.sessionId)===id && (f.type==='report_html'||f.type==='report_md'));
- dialog('复盘文档',`<div id="session-document-content">${reports.length?reports.map((f,i)=>`<div class="list-row"><h3>${esc(f.name||'复盘文档')}</h3><button class="button" data-report-download="${i}">下载文档</button></div>`).join(''):'<p class="section-caption">本局尚未保存复盘文档。</p>'}</div><div class="toolbar">${button(reports.length?'重新生成复盘文档':'生成复盘文档','generate-session-document',true)}</div>`);
+ render('复盘文档',`<div id="session-document-content">${reports.length?reports.map((f,i)=>`<div class="list-row detail-row"><h3>${esc(f.name||'复盘文档')}</h3><button class="button" data-report-download="${i}">下载文档</button></div>`).join(''):'<p class="section-caption">本局尚未保存复盘文档。</p>'}</div><div class="toolbar">${button(reports.length?'重新生成复盘文档':'生成复盘文档','generate-session-document',true)}</div>`);
  activeDialog.classList.add('session-summary-dialog');
  activeDialog.querySelectorAll('[data-report-download]').forEach(b=>b.onclick=()=>safe(async()=>{
   const file=reports[Number(b.dataset.reportDownload)],response=await fetch(file.url,{headers:{Authorization:'Bearer '+localStorage.getItem('WQT_AUTH_TOKEN')}});
@@ -998,6 +1038,7 @@ async function sessionDocument(id){
   sessionStorage.setItem('WQT_SESSION_ID',String(id));sessionStorage.setItem('WQT_GAME_AUTH_TOKEN',localStorage.getItem('WQT_AUTH_TOKEN'));
   $('#generate-session-document').disabled=true;
   try{await window.GameReview.openReview($('#session-document-content'),{sessionId:id})}finally{if($('#generate-session-document'))$('#generate-session-document').disabled=false}
+ });
  });
 }
 async function downloads() {
@@ -1046,63 +1087,69 @@ function downloadBlob(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+const accountScrollPositions = new Map();
 async function me(tab = "profile") {
-  const inReview=['history','files','feedback','submitted'].includes(tab);
-  if(inReview)tab='feedback';
-  show(
-    "me",
-    `<nav class="account-tabs">${[
-      ["profile", "个人信息"],
-      ["study", "守望学习"],
-      ["activities", "发起活动"],
-      ["feedback", "复盘反馈"],
-    ]
-      .map(
-        ([id, title]) =>
-          `<button data-tab="${id}" class="${(tab === id || (id === "feedback" && inReview)) ? "active" : ""}">${title}</button>`,
-      )
-      .join(
-        "",
-      )}</nav><div id="account-content" class="flow-surface" data-ready="false">${loadingPanel()}</div><p id="page-error" role="alert"></p>`,
-  );
-  root
-    .querySelectorAll("[data-tab]")
-    .forEach((b) => (b.onclick = () => safe(() => me(b.dataset.tab))));
-  root.dataset.accountTab=tab;
-  if(tab==='feedback'){
-    $('#account-content').tabIndex=0;
-    $('#account-content').setAttribute('aria-label','反馈内容');
+  if(['history','files','feedback','submitted'].includes(tab))tab='feedback';
+  const labels={profile:'个人信息',study:'守望学习',activities:'发起活动',feedback:'复盘反馈'};
+  if(!labels[tab])tab='profile';
+  const existing=view==='me' && $('#account-body');
+  if(existing){
+    accountScrollPositions.set(root.dataset.accountTab,existing.scrollTop);
+    generation++;
+  }else{
+    accountScrollPositions.clear();
+    show('me',`<nav class="account-tabs" aria-label="个人主页">${Object.entries(labels).map(([id,title])=>`<button data-tab="${id}">${title}</button>`).join('')}</nav><section id="account-content" class="flow-surface account-frame" data-ready="false"><div class="account-section-head"><h1 id="account-title"></h1><div class="toolbar" id="account-actions"></div></div><div id="account-body" class="account-body" tabindex="0"></div></section>`);
+    root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>safe(()=>me(b.dataset.tab)));
   }
-  const current = generation;
+  root.dataset.accountTab=tab;
+  root.querySelectorAll('[data-tab]').forEach(b=>{
+    b.classList.toggle('active',b.dataset.tab===tab);
+    if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
+  $('#account-title').textContent=labels[tab];
+  $('#account-actions').innerHTML=tab==='activities'?'<button class="button primary" id="create-activity">创建活动</button><button class="button" id="created-activities">我创建的活动</button>':'';
+  bind('create-activity',applyActivityForm);bind('created-activities',createdActivities);
+  const content=$('#account-content'), body=$('#account-body');
+  content.dataset.ready='false';body.setAttribute('aria-busy','true');
+  body.setAttribute('aria-label',labels[tab]+'内容');
+  body.innerHTML=loadingPanel()+'<p id="page-error" role="alert"></p>';body.scrollTop=0;
+  $('#page-error').textContent='';
+  const current=generation;
+  const load=async(path)=>{
+    try{const result=await request(path);return generation===current?result:null;}
+    catch(error){if(generation!==current)return null;body.removeAttribute('aria-busy');throw error;}
+  };
   let html = "";
   if (tab === "profile") {
-    user=(await request("/api/me")).user;localStorage.setItem("WQT_USER_CACHE",JSON.stringify(user));
+    const data=await load("/api/me");if(!data)return;
+    user=data.user;localStorage.setItem("WQT_USER_CACHE",JSON.stringify(user));
     html=`<div class="profile-grid"><div><section class="surface"><div class="avatar" aria-hidden="true">伍</div><h2 class="profile-name">${esc(user.guardianName||'守望者')}</h2><p class="profile-caption">${esc(account.name)}</p><dl class="facts"><div><dt>真实姓名</dt><dd>${esc(user.realName||'未填写')}</dd></div><div><dt>组织</dt><dd>${esc(account.organization_name||'—')}</dd></div></dl><div class="toolbar">${button('切换账号','switch-account')}${button('退出登录','logout')}</div></section><section class="surface"><h2>账号权益</h2><p>${user.validityValid?'当前账号权益有效':'当前账号无有效付费权益'}</p><p class="profile-caption">${account.valid_until?'有效期至 '+new Date(Number(account.valid_until)).toLocaleDateString():'有效期以当前账号授权为准'}</p><div class="toolbar">${button('等级申请','level-application')}${button('权益与体验','entitlements')}</div></section></div><div><section class="surface"><h2>修改信息</h2><form id="profile-form"><div class="form-grid">${formField('realName','真实姓名',user.realName,'maxlength="40"')}${formField('guardianName','守望者名',user.guardianName,'required maxlength="40"')}</div><div class="toolbar"><button class="button primary">保存资料</button></div></form></section><section class="surface"><h2>账号安全</h2><p class="profile-caption">登录密码属于本人身份，切换组织账号无需分别设置密码。</p>${button('修改密码','change-password')}${button('当前登录会话','login-session')}</section><section class="surface"><h2>资料下载</h2>${button('↓ 下载中心','profile-downloads')}</section></div></div>`;
   } else if(tab==='study'){
-    html=`<section class="surface learning-entry"><div><h1>守望者学习网站</h1><p>继续课程与进阶学习。</p></div><a class="button primary learning-link" href="https://learning.ai5000days.com" target="_blank" rel="noopener noreferrer">前往学习网站　↗</a></section><div class="learning-grid">${['学习权益','学习进度','进阶测试','守望者数据统计'].map(n=>`<section class="surface"><h2>${n}</h2><strong class="not-connected">待接入</strong></section>`).join('')}</div><details class="legacy-study"><summary>卡牌预习资料</summary><button class="button" id="study-materials" ${user.validityValid?"":"disabled"}>${user.validityValid?"查看卡牌资料":"有效付费权益可查看"}</button></details>`;
+    html=`<section class="surface learning-entry"><div><h2>守望者学习网站</h2><p>继续课程与进阶学习。</p></div><div class="learning-action"><button class="button learning-link is-unavailable" id="learning-coming-soon" aria-describedby="learning-notice">前往学习网站</button><p id="learning-notice" role="status"></p></div></section><div class="learning-grid">${['学习权益','学习进度','进阶测试','守望者数据统计'].map(n=>`<section class="surface"><h2>${n}</h2><strong class="not-connected">待接入</strong></section>`).join('')}</div>`;
   } else if (tab === "activities") {
-    const data = await request("/api/me/activities/created");
+    const data = await load("/api/me/activities/created");if(!data)return;
     html =
-      '<h1>发起活动</h1><div class="toolbar"><button class="button" id="create-activity">创建活动</button><button class="button" id="created-activities">我创建的活动</button></div>' +
+      '<div class="created-activity-list">' +
       (data.activities.length ? data.activities
         .map(
           (a) =>
             `<article class="surface"><h3>${esc(a.name)}</h3></article>`,
         )
-        .join("") : emptyPanel("还没有创建活动","创建后即可获得活动码。"));
+        .join("") : emptyPanel("还没有创建活动","创建后即可获得活动码。")) + '</div>';
   } else if (tab === "feedback") {
-    const data=await request('/api/me/sessions');
-    html='<h1>复盘反馈</h1><div class="session-list">'+((data.sessions||[]).map((item,i)=>sessionRow(item,i,esc)).join('')||emptyPanel('还没有活动记录','开始游戏后，可以在这里回看本局与提交反馈。'))+'</div>';
+    const data=await load('/api/me/sessions');if(!data)return;
+    html='<div class="session-list">'+((data.sessions||[]).map((item,i)=>sessionRow(item,i,esc)).join('')||emptyPanel('还没有活动记录','开始游戏后，可以在这里回看本局与提交反馈。'))+'</div>';
   }
   if (generation !== current) return;
-  $('#account-content').innerHTML=html;
+  body.innerHTML=html+'<p id="page-error" role="alert"></p>';body.removeAttribute('aria-busy');
+  body.scrollTop=accountScrollPositions.get(tab)||0;
   root.querySelectorAll('[data-session-summary]').forEach(b=>b.onclick=()=>safe(()=>sessionSummary(Number(b.dataset.sessionSummary))));
   root.querySelectorAll('[data-session-document]').forEach(b=>b.onclick=()=>safe(()=>sessionDocument(Number(b.dataset.sessionDocument))));
   root.querySelectorAll('[data-session-feedback]').forEach(b=>b.onclick=()=>safe(()=>sessionFeedback(Number(b.dataset.sessionFeedback))));
   $("#account-content").dataset.ready="true";
   bind('switch-account',()=>chooseAccount({modal:true}));
   bind('entitlements',entitlements);bind('profile-downloads',downloads);bind('login-session',showLoginSession);
-  bind('study-materials',studyMaterials);bind('created-activities',createdActivities);
+  bind('learning-coming-soon',()=>{$('#learning-notice').textContent='学习网站入口将尽快上线，敬请期待。'});bind('created-activities',createdActivities);
   bind('create-activity',applyActivityForm);
   root.querySelectorAll('[data-legacy-session]').forEach(b=>b.onclick=()=>safe(()=>legacySession(b.dataset.legacySession)));
 
