@@ -50,4 +50,4 @@ jobs:
       - name: Fixed renewal and operation recovery rules
         run: node --test tests/admin-entitlements.test.mjs
       - name: Categorized downloads with synthetic HTTP
-        run: node --test tests/frontend/download-catalog.test.mjs
+        run: node --test tests/frontend/download-catalog.test.mjs tests/frontend/download-preview.test.mjs

@@ -78,6 +78,7 @@ export function createApp({
           "font-src": ["'self'", "https://fonts.gstatic.com", ...captchaCsp.fonts],
           "img-src": [
             "'self'",
+            "blob:",
             "data:",
             ...captchaCsp.images,
             "https://ai5000days-scoring-system-hk.oss-cn-hongkong.aliyuncs.com",
@@ -85,6 +86,7 @@ export function createApp({
           ],
           "media-src": [
             "'self'",
+            "blob:",
             "https://ai5000days-scoring-system-hk.oss-cn-hongkong.aliyuncs.com",
             "https://ai5000days-wqt-next-live-hk.oss-cn-hongkong.aliyuncs.com",
           ],

@@ -1,3 +1,4 @@
+import { previewKind, openDownloadPreview } from './download-preview.js';
 import { groupDownloadReleases } from '/shared/browser/download-categories.js';
 import { request } from "./api.js";
 import {configurationFields,bindConfiguration,readConfiguration} from './components/game-configuration.js';
@@ -1058,7 +1059,16 @@ async function downloads() {
     items.innerHTML = group.releases.length ? group.releases.map(row => `<article class="download-row" data-material="${esc(row.id)}">
       <span class="download-filetype" aria-hidden="true">${esc(fileType(row.filename))}</span>
       <div class="download-file-info"><h3>${esc(row.title)}</h3><p>${esc(fileType(row.filename))}<span>·</span>${formatSize(row.size)}<span>·</span>${esc(row.version)}</p></div>
-      <button class="button download-action" data-release="${esc(row.id)}" aria-label="下载 ${esc(row.title)}" ${downloading.has(row.id) ? 'disabled' : ''}>${downloading.has(row.id) ? '下载中…' : '下载 ↓'}</button></article>`).join('') : emptyPanel('暂无资料', '这个分类的资料发布后会显示在这里。', '▤');
+      <div class="download-row-actions">${previewKind(row.filename) ? `<button type="button" class="button download-preview-action" data-preview="${esc(row.id)}" aria-label="预览 ${esc(row.title)}">预览</button>` : ''}<button class="button download-action" data-release="${esc(row.id)}" aria-label="下载 ${esc(row.title)}" ${downloading.has(row.id) ? 'disabled' : ''}>${downloading.has(row.id) ? '下载中…' : '下载 ↓'}</button></div></article>`).join('') : emptyPanel('暂无资料', '这个分类的资料发布后会显示在这里。', '▤');
+    items.querySelectorAll('[data-preview]').forEach(button => {
+      button.onclick = () => {
+        const row = group.releases.find(row => String(row.id) === button.dataset.preview);
+        if (row) openDownloadPreview(row, button, blob => {
+          if (blob) downloadBlob(blob, row.filename);
+          else [...items.querySelectorAll('[data-release]')].find(control => control.dataset.release === String(row.id))?.click();
+        });
+      };
+    });
     items.querySelectorAll('[data-release]').forEach(button => {
       button.onclick = async () => {
         const row = group.releases.find(row => String(row.id) === button.dataset.release);

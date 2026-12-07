@@ -1,0 +1,3 @@
+# Preserve PDF byte offsets and vendored upstream license formatting.
+tests/fixtures/download-preview/*.pdf binary
+public/vendor/pdfjs/**/LICENSE* -whitespace

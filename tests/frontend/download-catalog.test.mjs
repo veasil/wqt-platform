@@ -12,7 +12,7 @@ const releases = ids.flatMap((category, group) => Array.from({ length: counts[gr
 releases.push({ id: 'legacy-1', title: '历史 <img src=x onerror="alert(1)">', version: '0.9', filename: 'legacy.pdf', size: 10, category: 'unknown' });
 const payload = { releases, categories: ids.map(id => ({ id, name: id })) };
 
-async function harness(t, { status = 200, body = payload, width = 390, theme = 'dark' } = {}) {
+async function harness(t, { status = 200, body = payload, width = 390, theme = 'dark', fileBody = 'download-content', fileType = 'application/pdf' } = {}) {
   const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 850 } }); let apiStatus = status;
   const errors = []; page.on('pageerror', e => errors.push(e.message)); t.after(() => assert.deepEqual(errors, []));
@@ -21,7 +21,7 @@ async function harness(t, { status = 200, body = payload, width = 390, theme = '
     if (url.origin !== 'http://localhost') return route.abort();
     if (path === '/api/me') return route.fulfill({ json: { user: { identityId: 1, accountId: 11, guardianName: '测试守望者', validityValid: true }, account: { id: 11, name: '测试账号', role: 'watcher' } } });
     if (path === '/api/downloads') return apiStatus === 200 ? route.fulfill({ json: body }) : route.fulfill({ status: apiStatus, json: { error: `错误 ${apiStatus}` } });
-    if (path.startsWith('/api/downloads/')) return route.fulfill({ status: 200, headers: { 'Content-Type': 'application/pdf' }, body: 'download-content' });
+    if (path.startsWith('/api/downloads/')) return route.fulfill({ status: 200, headers: { 'Content-Type': fileType }, body: fileBody });
     try {
       const target = path.startsWith('/shared/browser/') ? resolve('.' + path) : resolve('public', '.' + path); let source = await readFile(target);
       if (path === '/player/player.js') source = Buffer.from(source.toString().replace(/safe\(resumeLogin\);\s*$/, "user={identityId:1,accountId:11,guardianName:'测试守望者',validityValid:true};account={id:11,name:'测试账号',role:'watcher'};localStorage.setItem('WQT_AUTH_TOKEN','synthetic');window.fixture={downloads};safe(downloads);"));
@@ -71,4 +71,25 @@ test('fixed catalog supports four themes/sizes, tabs, keyboard, scrolling, geome
 test('401/403/503 errors retry in fixed frame and empty categories remain six tabs', async t => {
   for (const status of [401, 403, 503]) { const { page, setStatus } = await harness(t, { status }); await page.waitForSelector('#retry-downloads'); const before = await page.locator('.download-frame').boundingBox(); assert.equal(await page.locator('[data-material]').count(), 0); setStatus(200); await page.locator('#retry-downloads').click(); await page.waitForSelector('[data-category]'); const after = await page.locator('.download-frame').boundingBox(); assert.ok(Math.abs(after.height - before.height) < 1); }
   const { page } = await harness(t, { body: { releases: [], categories: payload.categories } }); await page.waitForSelector('[data-category]'); assert.equal(await page.locator('[data-category]').count(), 6); assert.match(await page.locator('#download-items').textContent(), /暂无资料/);
+});
+
+
+test('list preview opens actual image, retains selected tab and scroll, and omits unsupported formats', async t => {
+  const rows = releases.map(row => ({ ...row, filename: row.id === 'brand-14' ? '购买清单.xlsx' : '图片.png' }));
+  const { page } = await harness(t, { body: { ...payload, releases: rows }, width: 1163, fileBody: await readFile(resolve('tests/fixtures/download-preview/sample.png')), fileType: 'image/png' });
+  await page.locator('[data-category="brand"]').click();
+  assert.equal(await page.locator('[data-preview]').count(), 13);
+  assert.equal(await page.locator('[data-material="brand-14"] [data-release]').count(), 1);
+  await page.locator('#download-items').evaluate(el => { el.scrollTop = 100; });
+  const trigger = page.locator('[data-preview="brand-3"]');
+  await trigger.click();
+  const scroll = await page.locator('#download-items').evaluate(el => el.scrollTop);
+  const before = await page.locator('.download-frame').boundingBox();
+  await page.waitForFunction(() => document.querySelector('.download-preview-body img')?.naturalWidth > 0);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-category="brand"]').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#download-items').evaluate(el => el.scrollTop), scroll);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.preview), 'brand-3');
+  const after = await page.locator('.download-frame').boundingBox();
+  assert.ok(Math.abs(after.height - before.height) < 1);
 });
