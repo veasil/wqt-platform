@@ -24,6 +24,7 @@ import { registerMediaRoutes } from "./integrations/media/routes.js";
 import { registerActivityRoutes } from "./game/activities/routes.js";
 
 import { registerDownloadRoutes } from "./platform/downloads/routes.js";
+import { createDownloadUpload } from "./platform/downloads/upload.js";
 import { registerPlayerRoutes } from "./game/player/routes.js";
 import {aliyunCaptchaCsp} from './services/captcha-config.js';
 
@@ -77,6 +78,7 @@ export function createApp({
           "font-src": ["'self'", "https://fonts.gstatic.com", ...captchaCsp.fonts],
           "img-src": [
             "'self'",
+            "blob:",
             "data:",
             ...captchaCsp.images,
             "https://ai5000days-scoring-system-hk.oss-cn-hongkong.aliyuncs.com",
@@ -84,6 +86,7 @@ export function createApp({
           ],
           "media-src": [
             "'self'",
+            "blob:",
             "https://ai5000days-scoring-system-hk.oss-cn-hongkong.aliyuncs.com",
             "https://ai5000days-wqt-next-live-hk.oss-cn-hongkong.aliyuncs.com",
           ],
@@ -171,7 +174,7 @@ export function createApp({
   registerCardRoutes(app);
   registerMediaRoutes(app, { config, ossClient, upload });
   registerActivityRoutes(app);
-  registerDownloadRoutes(app,{ossClient,upload});
+  registerDownloadRoutes(app,{ossClient,upload:createDownloadUpload()});
   if(accountModelEnabled()) registerPlayerRoutes(app);
   registerCardVersionRoutes(app);
 

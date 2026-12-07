@@ -1,4 +1,6 @@
 node_modules
+/tmp/
+/output/
 .env
 dist
 build
@@ -48,3 +50,6 @@ video/
 
 # 复盘报告生成样张（产物，按需本地查看）
 复盘报告样张.html
+
+# Distributed with the verified release artifact, not in Git.
+public/player/media/*.mp4

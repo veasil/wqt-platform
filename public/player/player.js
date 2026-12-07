@@ -1,3 +1,6 @@
+import { previewKind, openDownloadPreview } from './download-preview.js';
+import { groupDownloadReleases } from '/shared/browser/download-categories.js';
+import { createTutorialGuide } from './tutorial-guide.js';
 import { request } from "./api.js";
 import {configurationFields,bindConfiguration,readConfiguration} from './components/game-configuration.js';
 import {sessionRow} from './components/session-row.js';
@@ -160,6 +163,7 @@ function bind(id, work) {
   if (el) el.onclick = () => safe(work);
 }
 function syncIdentity() {
+  tutorialGuide.setAuthenticated(Boolean(user));
   const name = account?.name || user?.guardianName || "未登录";
   const visibleAudio = audioBlob && audioContext?.identityId === user?.identityId;
   $(".identity").innerHTML =
@@ -180,6 +184,7 @@ function syncIdentity() {
 
 const themeToggle=document.createElement('button');themeToggle.id='theme-toggle';themeToggle.className='theme-toggle';
 document.querySelector('header').append(themeToggle);
+const tutorialGuide = createTutorialGuide(themeToggle);
 function syncThemeToggle(){
  const light=document.documentElement.dataset.theme==='light';
  themeToggle.innerHTML=light?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>';
@@ -1042,42 +1047,103 @@ async function sessionDocument(id){
  });
 }
 async function downloads() {
-  show(
-    "downloads",
-    surface(
-      "下载中心",
-      `<p class="section-caption">获取最新发布的带领资料。</p><div id="download-list">${loadingPanel()}</div><p id="page-error" role="alert"></p>`,
-    ),
-  );
+  show('downloads', `<section class="flow-surface download-frame" aria-labelledby="download-heading">
+    <div class="download-heading"><div><h1 id="download-heading">下载中心</h1><p>从准备到现场，需要的资料都在这里。</p></div><span id="download-count" class="download-total"></span></div>
+    <div class="download-catalog"><nav class="download-category-nav" role="tablist" aria-label="资料分类"></nav>
+      <div class="download-panel"><div class="download-panel-heading"><h2 id="download-category-title">资料库</h2><span id="download-category-count"></span></div>
+        <div id="download-items" role="tabpanel" tabindex="0" aria-busy="true">${loadingPanel()}</div></div></div>
+    <p id="download-status" class="download-status" role="status" aria-live="polite"></p></section>`);
   const current = generation;
-  const data = await request("/api/downloads");
-  if (generation !== current) return;
-  $('#download-list').innerHTML='<div class="content-list">'+(data.releases.map(r=>`<article class="list-row download-row"><span class="list-icon media-icon" aria-hidden="true">▤</span><div><span class="list-kicker">版本 ${esc(r.version)}</span><h2>${esc(r.title)}</h2><p>${esc(r.filename)} · ${formatSize(r.size)}</p></div><button class="button primary" data-release="${esc(r.id)}">下载资料　↓</button></article>`).join('')||emptyPanel('资料正在准备中','发布新资料后，会在这里第一时间更新。','▤'))+'</div>';
-  root.querySelectorAll("[data-release]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        safe(async () => {
-          b.disabled = true;
-          try {
-            const r = data.releases.find((r) => r.id === b.dataset.release),
-              response = await fetch(
-                "/api/downloads/" + encodeURIComponent(r.id) + "/file",
-                {
-                  headers: {
-                    Authorization:
-                      "Bearer " + localStorage.getItem("WQT_AUTH_TOKEN"),
-                  },
-                  cache: "no-store",
-                },
-              );
-            if (!response.ok) throw new Error((await response.json()).error);
-            downloadBlob(await response.blob(), r.filename);
-            $("#page-error").textContent = "资料已接收，请查看浏览器下载列表。";
-          } finally {
-            b.disabled = false;
-          }
-        })),
-  );
+  const nav = $('.download-category-nav'), items = $('#download-items'), status = $('#download-status');
+  let groups = [], selectedId = null;
+  const scrollPositions = new Map(), downloading = new Set();
+  const fileType = filename => (String(filename).split('.').pop() || 'FILE').toUpperCase();
+  const fileIcon = filename => {
+    const type = fileType(filename);
+    const paths = /^(PNG|JPE?G|GIF|WEBP|SVG)$/.test(type)
+      ? '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>'
+      : /^(MP4|MOV|WEBM|AVI)$/.test(type)
+      ? '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4Z"/>'
+      : /^(XLSX?|CSV)$/.test(type)
+      ? '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 9v12"/>'
+      : /^(PPTX?|KEY)$/.test(type)
+      ? '<path d="M3 3h18M5 3v13h14V3M12 16v5m-4 0 4-3 4 3M8 11l3-3 2 2 3-3"/>'
+      : /^(ZIP|RAR|7Z|TAR|GZ)$/.test(type)
+      ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M10 3v3h4v3h-4v3h4"/><rect x="10" y="15" width="4" height="3" rx="1"/>'
+      : '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8M8 16h6"/>';
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">${paths}</svg>`;
+  };
+  const renderRows = group => {
+    items.innerHTML = group.releases.length ? group.releases.map(row => `<article class="download-row" data-material="${esc(row.id)}">
+      <span class="download-filetype" aria-hidden="true">${fileIcon(row.filename)}</span>
+      <div class="download-file-info"><h3>${esc(row.title)}</h3><p>${esc(fileType(row.filename))}<span>·</span>${formatSize(row.size)}<span>·</span>${esc(row.version)}</p></div>
+      <div class="download-row-actions">${previewKind(row.filename) ? `<button type="button" class="button download-preview-action" data-preview="${esc(row.id)}" aria-label="预览 ${esc(row.title)}">预览</button>` : ''}<button class="button download-action" data-release="${esc(row.id)}" aria-label="下载 ${esc(row.title)}" ${downloading.has(row.id) ? 'disabled' : ''}>${downloading.has(row.id) ? '下载中…' : '下载 ↓'}</button></div></article>`).join('') : emptyPanel('暂无资料', '这个分类的资料发布后会显示在这里。', '▤');
+    items.querySelectorAll('[data-preview]').forEach(button => {
+      button.onclick = () => {
+        const row = group.releases.find(row => String(row.id) === button.dataset.preview);
+        if (row) openDownloadPreview(row, button, blob => {
+          if (blob) downloadBlob(blob, row.filename);
+          else [...items.querySelectorAll('[data-release]')].find(control => control.dataset.release === String(row.id))?.click();
+        });
+      };
+    });
+    items.querySelectorAll('[data-release]').forEach(button => {
+      button.onclick = async () => {
+        const row = group.releases.find(row => String(row.id) === button.dataset.release);
+        if (!row || downloading.has(row.id)) return;
+        downloading.add(row.id);button.disabled = true;button.textContent = '下载中…';
+        status.textContent = `正在下载「${row.title}」…`;
+        try {
+          const response = await fetch('/api/downloads/' + encodeURIComponent(row.id) + '/file', { headers: { Authorization: 'Bearer ' + localStorage.getItem('WQT_AUTH_TOKEN') }, cache: 'no-store' });
+          if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || '下载失败，请重试'); }
+          downloadBlob(await response.blob(), row.filename);
+          if (generation === current) status.textContent = '资料已接收，请查看浏览器下载列表。';
+        } catch (error) {
+          if (generation === current) status.textContent = error.message;
+        } finally {
+          downloading.delete(row.id);
+          if (generation === current) items.querySelectorAll('[data-release]').forEach(control => {
+            if (control.dataset.release === String(row.id)) { control.disabled = false;control.textContent = '下载 ↓'; }
+          });
+        }
+      };
+    });
+  };
+  const select = id => {
+    const group = groups.find(group => group.id === id);if (!group) return;
+    if (selectedId) scrollPositions.set(selectedId, items.scrollTop);
+    selectedId = id;
+    nav.querySelectorAll('[data-category]').forEach(button => { const active = button.dataset.category === id;button.setAttribute('aria-selected', String(active));button.tabIndex = active ? 0 : -1; });
+    $('#download-category-title').textContent = group.name;
+    $('#download-category-count').textContent = `${group.releases.length} 份资料`;
+    items.setAttribute('aria-labelledby', 'download-tab-' + id);
+    renderRows(group);items.scrollTop = scrollPositions.get(id) || 0;
+  };
+  async function load() {
+    items.setAttribute('aria-busy', 'true');items.innerHTML = loadingPanel();status.textContent = '';
+    try {
+      const data = await request('/api/downloads');if (generation !== current) return;
+      groups = groupDownloadReleases(data.releases || []);
+      $('#download-count').textContent = `${data.releases.length} 份资料`;
+      nav.innerHTML = groups.map((group,index) => `<button type="button" role="tab" id="download-tab-${group.id}" data-category="${group.id}" aria-controls="download-items" aria-selected="false" tabindex="-1"><span class="download-category-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><span class="download-category-label">${esc(group.name)}</span><span class="download-nav-count">${group.releases.length}</span></button>`).join('');
+      nav.querySelectorAll('[data-category]').forEach(button => button.onclick = () => select(button.dataset.category));
+      nav.onkeydown = event => {
+        const buttons = [...nav.querySelectorAll('[data-category]')], index = buttons.indexOf(event.target);
+        if (index < 0 || !['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (['ArrowUp','ArrowLeft'].includes(event.key) ? -1 : 1) + buttons.length) % buttons.length;
+        select(buttons[next].dataset.category);buttons[next].focus({preventScroll:true});
+        if (matchMedia('(max-width:700px)').matches) buttons[next].scrollIntoView({block:'nearest',inline:'nearest'});
+      };
+      select(selectedId || groups[0].id);
+    } catch (error) {
+      if (generation !== current) return;
+      groups = [];nav.replaceChildren();$('#download-count').textContent = '';
+      items.innerHTML = `<div class="download-load-error">${emptyPanel('资料暂时无法读取', error.message)}<button class="button" id="retry-downloads">重新读取</button></div>`;
+      $('#retry-downloads').onclick = load;
+    } finally { if (generation === current) items.setAttribute('aria-busy', 'false'); }
+  }
+  await load();
 }
 function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob),
