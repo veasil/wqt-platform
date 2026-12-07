@@ -426,6 +426,7 @@ html[data-theme=light] .download-filetype,html[data-theme=light] .download-actio
  .download-filetype svg { width:20px; height:20px; }
  .download-file-info h3 { font-size:14px; line-height:1.7; }.download-file-info p { font-size:11px; column-gap:5px; }.download-action { min-width:55px; padding:8px; font-size:12px; }.download-status { line-height:26px; font-size:11px; }
 
+}
 /* Keep guide immediately to the right of the appearance switch at every size. */
 .header-tools { display:flex; align-items:center; gap:8px; flex:none; }
 .header-tools .theme-toggle { margin:0; }
