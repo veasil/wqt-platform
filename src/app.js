@@ -24,6 +24,7 @@ import { registerMediaRoutes } from "./integrations/media/routes.js";
 import { registerActivityRoutes } from "./game/activities/routes.js";
 
 import { registerDownloadRoutes } from "./platform/downloads/routes.js";
+import { createDownloadUpload } from "./platform/downloads/upload.js";
 import { registerPlayerRoutes } from "./game/player/routes.js";
 import {aliyunCaptchaCsp} from './services/captcha-config.js';
 
@@ -171,7 +172,7 @@ export function createApp({
   registerCardRoutes(app);
   registerMediaRoutes(app, { config, ossClient, upload });
   registerActivityRoutes(app);
-  registerDownloadRoutes(app,{ossClient,upload});
+  registerDownloadRoutes(app,{ossClient,upload:createDownloadUpload()});
   if(accountModelEnabled()) registerPlayerRoutes(app);
   registerCardVersionRoutes(app);
 

@@ -22,3 +22,5 @@ npm run test:artifacts
 小改动仍可使用[单文件模板](../development/change-template.md)，以相同 `WQT-编号-主题` 目录内的 `change.md` 保存目标、验收、计划、证据。检查器支持三文件及单文件两种形式；完成状态由证据与验收人决定，结构检查不代替审批。
 
 - [WQT-017：玩家个人主页走查](WQT-017-player-walkthrough/change.md) · 稳定布局、字体与交互反馈。
+
+- [WQT-019：六类下载资料接入](WQT-019-download-catalog/change.md) · 新版资料分类、独立版本与真实资料导入验证。

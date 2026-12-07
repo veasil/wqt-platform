@@ -2,16 +2,20 @@ import { accountActor } from "../accounts/context.js";
 import { TextDecoder } from "node:util";
 import crypto from "node:crypto";
 import path from "node:path";
+import { createReadStream } from 'node:fs';
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { dbAll, dbGet, dbRun, withTransaction } from "../../db.js";
 import { authMiddleware } from "../../middleware/auth.js";
 import { requireRole } from "../../middleware/rbac.js";
+import { DOWNLOAD_CATEGORIES, DOWNLOAD_MAX_FILE_BYTES } from "../../../shared/browser/download-categories.js";
 const sessionEndpoint = (handler) => async (req, res, next) => {
   try {
     await handler(req, res);
   } catch (error) {
     next(error);
+  } finally {
+    req.downloadUploadDone?.();
   }
 };
 const safeMiddleware = (handler) => (req, res, next) =>
@@ -67,11 +71,14 @@ export function registerDownloadRoutes(
     },
   } = {},
 ) {
-  const fields = "id,title,version,filename,size,sha256,created_at";
-  const latest = () =>
-    store.get(
-      `SELECT * FROM download_releases ORDER BY created_at DESC,id DESC LIMIT 1`,
-    );
+  const fields = "id,title,version,filename,size,sha256,created_at,material_key,category";
+  const latestMaterials = () => store.all(
+    `SELECT ${fields} FROM (SELECT DISTINCT ON (material_key) * FROM download_releases ORDER BY material_key,created_at DESC,id DESC) current_materials ORDER BY category,title,material_key`,
+  );
+  const latest = (id) => store.get(
+    `SELECT r.* FROM download_releases r WHERE r.id=? AND NOT EXISTS (SELECT 1 FROM download_releases newer WHERE newer.material_key=r.material_key AND (newer.created_at,newer.id)>(r.created_at,r.id))`,
+    [id],
+  );
   const audit = (
     req,
     event,
@@ -143,15 +150,9 @@ export function registerDownloadRoutes(
     entitled,
     sessionEndpoint(async (_req, res) => {
       res.set("Cache-Control", "no-store");
-      const row = await latest();
       res.json({
-        releases: row
-          ? [
-              Object.fromEntries(
-                fields.split(",").map((key) => [key, row[key]]),
-              ),
-            ]
-          : [],
+        releases: (await latestMaterials()).map(row => Object.fromEntries(fields.split(',').map(key => [key, row[key]]))),
+        categories: DOWNLOAD_CATEGORIES,
       });
     }),
   );
@@ -161,7 +162,7 @@ export function registerDownloadRoutes(
     guardedAuth,
     entitled,
     sessionEndpoint(async (req, res) => {
-      const row = await latest();
+      const row = await latest(req.params.id);
       if (!row || row.id !== req.params.id) {
         await audit(req, "unavailable", 404);
         return res
@@ -227,6 +228,8 @@ export function registerDownloadRoutes(
     sessionEndpoint(async (_req, res) => {
       res.set("Cache-Control", "no-store");
       res.json({
+        materials: await latestMaterials(),
+        categories: DOWNLOAD_CATEGORIES,
         releases: await store.all(
           `SELECT ${fields} FROM download_releases ORDER BY created_at DESC,id DESC LIMIT 100`,
         ),
@@ -255,6 +258,13 @@ export function registerDownloadRoutes(
     sessionEndpoint(async (req, res) => {
       const title = String(req.body?.title || "").trim();
       const version = String(req.body?.version || "").trim();
+      const materialKey = String(req.body?.material_key || 'legacy').trim();
+      const category = String(req.body?.category || 'legacy').trim();
+      const knownCategory = DOWNLOAD_CATEGORIES.some(item => item.id === category);
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(materialKey) ||
+          (materialKey === 'legacy' ? category !== 'legacy' : !knownCategory)) {
+        return res.status(400).json({ error: '请提供稳定的资料标识与有效分类' });
+      }
       if (
         !title ||
         title.length > 120 ||
@@ -267,16 +277,19 @@ export function registerDownloadRoutes(
           .json({ error: "请提供资料名称、版本和非空文件" });
       if (!ossClient)
         return res.status(503).json({ error: "服务器未配置文件存储" });
+      if (req.file.size > DOWNLOAD_MAX_FILE_BYTES) return res.status(413).json({ error: '文件不能超过 256 MiB' });
       const id = crypto.randomUUID();
       const key = `download-center/${id}`;
       const filename = downloadFilename(req.file.originalname);
-      const sha256 = crypto
-        .createHash("sha256")
-        .update(req.file.buffer)
-        .digest("hex");
+      const hash = crypto.createHash('sha256');
+      if (req.file.path) {
+        for await (const chunk of createReadStream(req.file.path)) hash.update(chunk);
+      } else hash.update(req.file.buffer);
+      const sha256 = hash.digest('hex');
       let uploaded = false;
+      let duplicate;
       try {
-        await ossClient.put(key, req.file.buffer, {
+        await ossClient.put(key, req.file.path || req.file.buffer, {
           headers: { "x-oss-object-acl": "private" },
         });
         uploaded = true;
@@ -287,8 +300,23 @@ export function registerDownloadRoutes(
               "boss"
           )
             throw Object.assign(new Error("发布权限已变化"), { status: 403 });
+          let createdAt = Date.now();
+          if (materialKey !== 'legacy') {
+            // Serialize publications of one item, including simultaneous retries.
+            await tx.get('SELECT pg_advisory_xact_lock(hashtext(?))', ['download:' + materialKey]);
+            const existing = await tx.get('SELECT * FROM download_releases WHERE material_key=? AND version=?', [materialKey, version]);
+            if (existing) {
+              if (existing.sha256 !== sha256 || Number(existing.size) !== req.file.size || existing.title !== title || existing.filename !== filename || existing.category !== category) {
+                throw Object.assign(new Error('该资料版本已发布且内容不同，请使用新版本号'), { status: 409 });
+              }
+              duplicate = existing.id;
+              return;
+            }
+            const previous = await tx.get('SELECT created_at FROM download_releases WHERE material_key=? ORDER BY created_at DESC,id DESC LIMIT 1', [materialKey]);
+            createdAt = Math.max(createdAt, Number(previous?.created_at || 0) + 1);
+          }
           await tx.run(
-            `INSERT INTO download_releases(id,title,version,filename,object_key,size,sha256,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+            `INSERT INTO download_releases(id,title,version,filename,object_key,size,sha256,created_at,material_key,category) VALUES(?,?,?,?,?,?,?,?,?,?)`,
             [
               id,
               title,
@@ -297,14 +325,31 @@ export function registerDownloadRoutes(
               key,
               req.file.size,
               sha256,
-              Date.now(),
+              createdAt,
+              materialKey,
+              category,
             ],
           );
           await audit(req, "published", 201, tx.run, id);
         });
+        if (duplicate) {
+          await ossClient.delete(key).catch(cleanup => console.error('Duplicate upload cleanup failed', id, cleanup.message));
+          return res.status(200).json({ ok: true, id: duplicate, duplicate: true });
+        }
         res.status(201).json({ ok: true, id });
       } catch (error) {
-        if (uploaded)
+        // A connection loss during COMMIT can leave a committed row. Only remove
+        // the new object when a fresh read proves it is not referenced.
+        let unreferenced = false;
+        if (uploaded) {
+          try {
+            const recorded = await store.get('SELECT id FROM download_releases WHERE id=?', [id]);
+            unreferenced = !recorded || recorded.id !== id;
+          } catch {
+            console.error('Download publication outcome unknown; retaining private object', id);
+          }
+        }
+        if (unreferenced)
           await ossClient
             .delete(key)
             .catch((cleanup) =>
@@ -332,7 +377,7 @@ export function registerDownloadRoutes(
         .json({
           error:
             status === 413
-              ? "文件不能超过 50 MB"
+              ? "文件不能超过 256 MiB"
               : status >= 500
                 ? "下载中心暂不可用，请重试"
                 : error.message,
