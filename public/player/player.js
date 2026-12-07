@@ -1,5 +1,6 @@
 import { previewKind, openDownloadPreview } from './download-preview.js';
 import { groupDownloadReleases } from '/shared/browser/download-categories.js';
+import { createTutorialGuide } from './tutorial-guide.js';
 import { request } from "./api.js";
 import {configurationFields,bindConfiguration,readConfiguration} from './components/game-configuration.js';
 import {sessionRow} from './components/session-row.js';
@@ -162,6 +163,7 @@ function bind(id, work) {
   if (el) el.onclick = () => safe(work);
 }
 function syncIdentity() {
+  tutorialGuide.setAuthenticated(Boolean(user));
   const name = account?.name || user?.guardianName || "未登录";
   const visibleAudio = audioBlob && audioContext?.identityId === user?.identityId;
   $(".identity").innerHTML =
@@ -182,6 +184,7 @@ function syncIdentity() {
 
 const themeToggle=document.createElement('button');themeToggle.id='theme-toggle';themeToggle.className='theme-toggle';
 document.querySelector('header').append(themeToggle);
+const tutorialGuide = createTutorialGuide(themeToggle);
 function syncThemeToggle(){
  const light=document.documentElement.dataset.theme==='light';
  themeToggle.innerHTML=light?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>';

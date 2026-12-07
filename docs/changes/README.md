@@ -24,3 +24,4 @@ npm run test:artifacts
 - [WQT-017：玩家个人主页走查](WQT-017-player-walkthrough/change.md) · 稳定布局、字体与交互反馈。
 
 - [WQT-019：六类下载资料接入](WQT-019-download-catalog/change.md) · 新版资料分类、独立版本与真实资料导入验证。
+- [WQT-018：顶栏操作指南](WQT-018-player-tutorial/change.md) · 登录后在线观看 V4 1080p 教程。
