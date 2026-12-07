@@ -56,4 +56,3 @@ ffprobe -v error -show_entries format=duration:stream=width,height -of json <每
 Get-Content -Raw output/download-center/2026-12-07/manifest.json | ConvertFrom-Json
 Get-ChildItem -Recurse -File output/download-center/2026-12-07
 ```
-
