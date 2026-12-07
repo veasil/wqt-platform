@@ -49,3 +49,6 @@ jobs:
         run: python tests/browser/verify-aliyun-captcha.py
       - name: Fixed renewal and operation recovery rules
         run: node --test tests/admin-entitlements.test.mjs
+
+      - name: Tutorial guide layout, login visibility and media failure recovery
+        run: node --test tests/frontend/player-tutorial.test.mjs

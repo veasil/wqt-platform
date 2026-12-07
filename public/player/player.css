@@ -339,3 +339,40 @@ html[data-theme=light] .game-drawer select,html[data-theme=light] .game-drawer t
   .account-body { padding-right:4px; }
   .game-drawer.personal-dialog,.game-drawer.personal-dialog[data-layout=wide] { inset:16px 0 auto; width:calc(100vw - 24px); height:min(720px,90dvh); max-height:calc(100dvh - 32px); padding:20px 16px; }
 }
+
+/* Keep guide immediately to the right of the appearance switch at every size. */
+.header-tools { display:flex; align-items:center; gap:8px; flex:none; }
+.header-tools .theme-toggle { margin:0; }
+.tutorial-guide-button { white-space:nowrap; min-height:40px; padding:8px 12px; font-size:13px; }
+.tutorial-guide-button[hidden], .tutorial-error[hidden] { display:none!important; }
+.tutorial-dialog { width:min(1100px,calc(100vw - 32px)); max-width:none; max-height:calc(100dvh - 32px); padding:24px; border:1px solid var(--line); border-radius:16px; background:var(--panel); color:var(--ink); overflow:auto; box-shadow:0 24px 90px #0008; }
+.tutorial-dialog::backdrop { background:rgba(3,10,24,.78); backdrop-filter:blur(6px); }
+html[data-theme=light] .tutorial-dialog { background:#f6fbff; border-color:#9bbbd8; }
+.tutorial-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.tutorial-heading h2 { margin:0; font-size:24px; }
+.tutorial-heading p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+.tutorial-close { flex:none; width:40px; height:40px; padding:0; font-size:26px; }
+.tutorial-dialog video { display:block; width:100%; max-height:calc(100dvh - 190px); aspect-ratio:16/9; background:#000; border-radius:8px; }
+.tutorial-error { margin-top:16px; }
+.tutorial-error p { margin:0 0 10px; }
+@media(max-width:700px) {
+ header { grid-template-columns:minmax(0,1fr) auto; }
+ .header-tools { grid-column:2; grid-row:1; gap:6px; }
+ .tutorial-guide-button { min-height:36px; padding:6px 8px; font-size:12px; }
+ header .brand { flex-wrap:wrap; gap:4px; }
+ header .product-identity { padding-left:8px; }
+ .tutorial-dialog { padding:16px; }
+ .tutorial-heading h2 { font-size:20px; }
+}
+@media(min-width:701px) and (max-width:1350px) {
+ header { display:grid!important; grid-template-columns:minmax(0,1fr) auto auto; height:auto; gap:10px 12px; padding:10px 0; }
+ header .brand { grid-column:1; grid-row:1; min-width:0; }
+ header .identity { grid-column:2; grid-row:1; margin:0!important; }
+ header .nav { grid-column:1/-1; grid-row:2; margin:0; justify-content:center; }
+ .header-tools { grid-column:3; grid-row:1; }
+}
+@media(min-width:1101px) {
+ header:has(#pending-audio) .header-tools,
+ header:has(#retry-operation) .header-tools { grid-column:3; grid-row:1; }
+ header:has(#pending-audio),header:has(#retry-operation) { grid-template-columns:minmax(300px,1fr) minmax(0,1fr) auto; }
+}
