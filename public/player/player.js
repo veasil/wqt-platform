@@ -1055,9 +1055,24 @@ async function downloads() {
   let groups = [], selectedId = null;
   const scrollPositions = new Map(), downloading = new Set();
   const fileType = filename => (String(filename).split('.').pop() || 'FILE').toUpperCase();
+  const fileIcon = filename => {
+    const type = fileType(filename);
+    const paths = /^(PNG|JPE?G|GIF|WEBP|SVG)$/.test(type)
+      ? '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>'
+      : /^(MP4|MOV|WEBM|AVI)$/.test(type)
+      ? '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4Z"/>'
+      : /^(XLSX?|CSV)$/.test(type)
+      ? '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 9v12"/>'
+      : /^(PPTX?|KEY)$/.test(type)
+      ? '<path d="M3 3h18M5 3v13h14V3M12 16v5m-4 0 4-3 4 3M8 11l3-3 2 2 3-3"/>'
+      : /^(ZIP|RAR|7Z|TAR|GZ)$/.test(type)
+      ? '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M10 3v3h4v3h-4v3h4"/><rect x="10" y="15" width="4" height="3" rx="1"/>'
+      : '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8M8 16h6"/>';
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">${paths}</svg>`;
+  };
   const renderRows = group => {
     items.innerHTML = group.releases.length ? group.releases.map(row => `<article class="download-row" data-material="${esc(row.id)}">
-      <span class="download-filetype" aria-hidden="true">${esc(fileType(row.filename))}</span>
+      <span class="download-filetype" aria-hidden="true">${fileIcon(row.filename)}</span>
       <div class="download-file-info"><h3>${esc(row.title)}</h3><p>${esc(fileType(row.filename))}<span>·</span>${formatSize(row.size)}<span>·</span>${esc(row.version)}</p></div>
       <div class="download-row-actions">${previewKind(row.filename) ? `<button type="button" class="button download-preview-action" data-preview="${esc(row.id)}" aria-label="预览 ${esc(row.title)}">预览</button>` : ''}<button class="button download-action" data-release="${esc(row.id)}" aria-label="下载 ${esc(row.title)}" ${downloading.has(row.id) ? 'disabled' : ''}>${downloading.has(row.id) ? '下载中…' : '下载 ↓'}</button></div></article>`).join('') : emptyPanel('暂无资料', '这个分类的资料发布后会显示在这里。', '▤');
     items.querySelectorAll('[data-preview]').forEach(button => {

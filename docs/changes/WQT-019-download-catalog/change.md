@@ -6,6 +6,8 @@
 - GitHub：[草稿 PR #23](https://github.com/veasil/wqt-platform/pull/23)，固定高度版本acee049；本轮追加预览，未合并、未部署。
 - 版本：开发工作区保留已有 WQT-017/018 等改动；独立发布候选 C:/ArdenDev/wqt-download-catalog-20261207，codex/download-catalog-20261207，基于实际生产 6d88cc453779b998657c8ffb33aad7db6c76a315，仅移入本次增量。
 
+2026-12-07追加确认：用户要求将PNG等格式标记改为图标，随后明确“然后可以上线了”。本次下载中心、资料预览及图标调整已获上线授权；继续核对当前生产基线及正式管理员发布身份，无需重复申请发布批准。
+
 ## 目标与范围
 
 将指定飞书文件夹的 33 项资料按六类接入新版守望者网站 /player/ 下载中心（需求方本轮明确选择新版）；旧版网站不发布。执行手册导出 PDF，购买清单导出 XLSX，其余保留源格式。来源：https://my.feishu.cn/drive/folder/AAMSfvaaKlIrejd0eRPcmTl0ndc 。
