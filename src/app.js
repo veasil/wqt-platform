@@ -22,6 +22,7 @@ import {
 } from "./game/cards/routes.js";
 import { registerMediaRoutes } from "./integrations/media/routes.js";
 import { registerActivityRoutes } from "./game/activities/routes.js";
+import { registerOperationsDashboardRoutes } from "./platform/operations/dashboard.js";
 
 import { registerDownloadRoutes } from "./platform/downloads/routes.js";
 import { createDownloadUpload } from "./platform/downloads/upload.js";
@@ -174,6 +175,7 @@ export function createApp({
   registerCardRoutes(app);
   registerMediaRoutes(app, { config, ossClient, upload });
   registerActivityRoutes(app);
+  registerOperationsDashboardRoutes(app, accountModelEnabled);
   registerDownloadRoutes(app,{ossClient,upload:createDownloadUpload()});
   if(accountModelEnabled()) registerPlayerRoutes(app);
   registerCardVersionRoutes(app);

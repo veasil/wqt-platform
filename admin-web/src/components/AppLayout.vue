@@ -47,7 +47,7 @@ import { useAuthStore } from '../stores/auth'
 import {ElMessage} from 'element-plus'
 import {
   Expand, Fold, DataAnalysis, User, OfficeBuilding, Postcard,
-  Calendar, Folder, Setting
+  Calendar, Folder, Setting, Monitor
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -72,6 +72,7 @@ const menuItems = [
   { name: 'Overview', title: '驾驶舱', icon: markRaw(DataAnalysis) },
   { name: 'Users', title: '用户管理', icon: markRaw(User) },
   { name: 'Accounts', title: '组织与权益', icon: markRaw(User) },
+  { name: 'Operations', title: '运维面板', icon: markRaw(Monitor) },
   { name: 'Organizations', title: '组织管理', icon: markRaw(OfficeBuilding) },
   { name: 'Cards', title: '卡牌管理', icon: markRaw(Postcard) },
   { name: 'Activities', title: '活动管理', icon: markRaw(Calendar) },
@@ -82,6 +83,7 @@ const menuItems = [
 ]
 const menus=computed(()=>menuItems.filter(item=>{
   if (item.name==='Accounts') return !!auth.user?.accountId && auth.user?.role==='boss'
+  if (item.name==='Operations') return !!auth.isAccountModel && !!auth.user?.accountId && auth.user?.role==='boss'
   if (auth.user?.accountId && ['Users','Organizations'].includes(item.name)) return false
   return true
 }))
