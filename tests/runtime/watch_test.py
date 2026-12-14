@@ -55,8 +55,65 @@ class WatchTest(unittest.TestCase):
         self.assertIn('已恢复：B', out[3])
         self.assertEqual(state['announced'], [])
 
+    def test_application_message(self):
+        cfg = {'mode': 'app', 'app_id': 'cli_fake', 'app_secret': 'fixture',
+               'chat_id': 'oc_group', 'chat_name': 'private'}
+        with patch.object(watch, 'load_bot', return_value=cfg), patch.object(watch, 'feishu_api') as api:
+            api.side_effect = [{'tenant_access_token': 'temporary'},
+                               {'data': {'name': 'private', 'external': False}},
+                               {'data': {'message_id': 'om_test', 'chat_id': 'oc_group'}}]
+            self.assertTrue(watch.notify('巡检异常'))
+            path, body, token = api.call_args.args
+            self.assertEqual(path, 'im/v1/messages?receive_id_type=chat_id')
+            self.assertEqual(token, 'temporary')
+            self.assertEqual(body['receive_id'], cfg['chat_id'])
+            self.assertEqual(json.loads(body['content']), {'text': '巡检异常'})
+            self.assertNotIn('fixture', str(body))
+            self.assertLessEqual(len(body['uuid']), 50)
+
+    def test_fail_closed(self):
+        cfg = {'mode': 'app', 'app_id': 'cli_fake', 'app_secret': 'fixture',
+               'chat_id': 'oc_group', 'chat_name': 'private'}
+        with patch.object(watch, 'load_bot', return_value=cfg), patch.object(watch, 'feishu_api') as api:
+            for name, external in [('other', False), ('private', True), ('private', None)]:
+                api.side_effect = [{'tenant_access_token': 'temporary'},
+                                   {'data': {'name': name, 'external': external}}]
+                state = {}
+                watch.deliver(state, 'probe', ['A'], 100, watch.notify)
+                self.assertNotIn('announced', state)
+                self.assertEqual(api.call_count, 2)
+                api.reset_mock()
+            api.side_effect = [{'tenant_access_token': ''}]
+            with self.assertRaises(ValueError):
+                watch.notify('test')
+            api.side_effect = [{'tenant_access_token': 'temporary'},
+                               {'data': {'name': 'private', 'external': False}},
+                               {'data': {'message_id': 'om_test', 'chat_id': 'oc_other'}}]
+            self.assertFalse(watch.notify('test'))
+
+    def test_retry_keeps_event_and_reports_recovery(self):
+        state, out = {}, []
+        def send(text):
+            out.append(text)
+            return len(out) == 3
+        for now, issues in [(0, ['A']), (120, ['A']), (240, []), (360, [])]:
+            watch.deliver(state, 'production', issues, now, send)
+        self.assertEqual(len(out), 3)
+        self.assertEqual(out[0], out[1])
+        self.assertIn('已恢复', out[2])
+        self.assertEqual(state['announced'], [])
+        self.assertNotIn('pending', state)
+
+    def test_api_error_body_not_logged(self):
+        with patch('urllib.request.build_opener') as fake:
+            fake.return_value.open.return_value.__enter__.return_value.read.return_value = (
+                b'{"code":999,"msg":"fixture-secret"}')
+            with self.assertRaisesRegex(ValueError, '^Feishu request rejected$'):
+                watch.feishu_api('im/v1/chats/oc_group', token='fixture-token')
+
     def test_mock_receiver(self):
         with patch.object(watch, 'BOT') as config, patch('urllib.request.build_opener') as fake:
+            config.is_symlink.return_value = False
             config.stat.return_value.st_mode = 0o600
             config.read_text.return_value = '{"url":"https://open.feishu.cn/open-apis/bot/v2/hook/fixture","secret":"abc"}'
             response = fake.return_value.open.return_value.__enter__.return_value
