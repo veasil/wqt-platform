@@ -114,7 +114,9 @@ test("routing preserves the baseline order plus explicitly approved tenant guard
     {path:'/api/admin/downloads',methods:['post'],handlers:['identify','<anonymous>','<anonymous>','multerMiddleware','<anonymous>']},
     {name:'<anonymous>',regexp:String(new RegExp('^\\/api\\/downloads\\/?(?=\\/|$)|^\\/api\\/admin\\/downloads\\/?(?=\\/|$)','i'))}
   ];
-  expected.splice(expected.findIndex(layer=>layer.path==='/api/admin/cards/:id/versions'),0,...downloads);
+  // WQT-026: cache policy, model guard, authentication, role check, summary.
+  const operations = { path: "/api/admin/operations", methods: ["get"], handlers: Array(5).fill("<anonymous>") };
+  expected.splice(expected.findIndex(layer=>layer.path==='/api/admin/cards/:id/versions'),0,operations,...downloads);
   // WQT-009: shared browser countdown is public static code, before the public directory.
   expected.splice(expected.findIndex(layer => layer.name === 'serveStatic'), 0, {
     path:'/player/admin-session.html',methods:['get'],handlers:['<anonymous>']

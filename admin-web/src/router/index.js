@@ -12,6 +12,7 @@ const routes = [
       { path: '', name: 'Overview', component: () => import('../views/Overview.vue') },
       { path: 'users', name: 'Users', component: () => import('../views/Users.vue') },
       { path: 'accounts', name: 'Accounts', component: () => import('../views/Accounts.vue'), meta: {bossOnly:true} },
+      { path: 'operations', name: 'Operations', component: () => import('../views/Operations.vue'), meta: {bossOnly:true} },
       { path: 'unavailable', name: 'FeatureUnavailable', component: () => import('../views/FeatureUnavailable.vue') },
       { path: 'organizations', name: 'Organizations', component: () => import('../views/Organizations.vue') },
       { path: 'organizations/:id', name: 'OrganizationDetail', component: () => import('../views/OrganizationDetail.vue') },
@@ -47,6 +48,10 @@ router.beforeEach(async (to) => {
   }
   if(auth.isAccountModel && auth.user?.role!=='boss') {
     auth.accessError='当前账号没有平台管理权限；运营角色仍保留，本轮未开放其管理操作。'
+    return {name:'Access'}
+  }
+  if(to.meta.bossOnly && (!auth.isAccountModel || !auth.user?.accountId || auth.user?.role!=='boss')) {
+    auth.accessError='当前账号没有平台管理权限。'
     return {name:'Access'}
   }
   if(!auth.isAccountModel && ['Accounts','OrganizationDetail'].includes(to.name)) return {name:'Organizations'}
