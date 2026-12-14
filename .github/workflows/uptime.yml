@@ -1,7 +1,7 @@
 name: WQT public uptime
 on:
   schedule:
-    - cron: '2-59/5 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,5 +16,7 @@ jobs:
           sparse-checkout: |
             scripts/ops
             tests/runtime
+      - name: Test probes
+        run: node --test tests/runtime/uptime.test.mjs
       - name: Check public entry points twice on failure
         run: node scripts/ops/uptime.mjs
