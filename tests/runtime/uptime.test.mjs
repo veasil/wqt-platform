@@ -2,19 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { check, probe } from '../../scripts/ops/uptime.mjs';
 
-test('page, module and both API responses', async () => {
+function additional(url) {
+  if (url === 'https://www.ai5000days.com/') return new Response('<title>品牌故事｜AI5000天</title>');
+  if (url.endsWith('/admin/')) return new Response('<script src="/admin/assets/app.js"></script>');
+  if (url.endsWith('/api/cards')) return Response.json({cards:[{}]});
+}
+
+test('all public sites, module, card data and health responses', async () => {
   const results = await probe(async url => {
+    const response = additional(url);
+    if (response) return response;
     if (url.endsWith('/player/')) return new Response('<script type="module" src="player.js"></script>');
     if (url.endsWith('.js')) return new Response('import "./api.js"', {headers:{'content-type':'text/javascript'}});
     return Response.json({ok:true});
   });
-  assert.deepEqual(results.map(r => r.result), Array(4).fill('OK'));
+  assert.deepEqual(results.map(r => r.result), Array(7).fill('OK'));
 });
 
 test('rejects fallback HTML, redirect and unhealthy API', async () => {
   const responses = [new Response('Login'), new Response('<html>import error'), Response.redirect('https://example.org'), Response.json({ok:false})];
-  assert.deepEqual((await probe(async () => responses.shift())).map(r => r.result),
-    ['Invalid body', 'Invalid body', 'HTTP 302', 'Invalid body']);
+  assert.deepEqual((await probe(async url => additional(url) || responses.shift())).map(r => r.result),
+    ['OK','OK','OK','Invalid body', 'Invalid body', 'HTTP 302', 'Invalid body']);
 });
 
 test('reports network failures without echoing payload', async () => {
@@ -22,7 +30,7 @@ test('reports network failures without echoing payload', async () => {
     if (url.endsWith('health')) return new Response('private');
     throw new DOMException('private', 'TimeoutError');
   });
-  assert.deepEqual(results.map(r => r.result), ['TimeoutError','TimeoutError','Invalid JSON','Invalid JSON']);
+  assert.deepEqual(results.map(r => r.result), [...Array(5).fill('TimeoutError'),'Invalid JSON','Invalid JSON']);
   assert.ok(!JSON.stringify(results).includes('private'));
 });
 
@@ -33,4 +41,10 @@ test('retry once and signal persistent failure', async () => {
     assert.equal(await check(run, async () => {}, () => {}), recovered);
     assert.equal(calls, 2);
   }
+});
+
+test('reject enabled forms, admin fallback and empty card data', async () => {
+  const responses = [new Response('<title>AI5000天</title><form>'), new Response('wrong page'), Response.json({cards:[]})];
+  const results = await probe(async () => responses.shift() || Response.json({ok:true}));
+  assert.deepEqual(results.slice(0,3).map(r => r.result),Array(3).fill('Invalid body'));
 });

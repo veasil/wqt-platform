@@ -4,6 +4,12 @@ import { pathToFileURL } from 'node:url';
 const scoring = 'https://scoring.ai5000days.com';
 const health = (body) => JSON.parse(body)?.ok === true;
 const checks = [
+  ['https://www.ai5000days.com/', body => /<title>[^<]*AI5000天/.test(body) && !/<form\b/i.test(body)],
+  ['https://admin.ai5000days.com/admin/', body => /<script\b[^>]*src=["'][^"']+\.js["']/i.test(body)],
+  [scoring + '/api/cards', body => {
+    const cards = JSON.parse(body)?.cards;
+    return Array.isArray(cards) && cards.length > 0;
+  }],
   [scoring + '/player/', body => /<script\b[^>]*\bsrc=["'](?:\.\/|\/player\/)?player\.js(?:\?[^"']*)?["']/i.test(body)],
   [scoring + '/player/player.js', (body, type) => /javascript|ecmascript/i.test(type) && /\bimport\s/.test(body)],
   [scoring + '/api/health', health],
