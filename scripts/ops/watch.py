@@ -136,12 +136,61 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def notify(text):
-    if BOT.stat().st_mode & 0o077:
+def load_bot():
+    if BOT.is_symlink() or BOT.stat().st_mode & 0o077:
         raise ValueError('restrict file permissions')
     cfg = json.loads(BOT.read_text())
-    if not re.fullmatch(r'https://open\.feishu\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9_-]+', cfg['url']):
+    if cfg.get('mode', 'webhook') == 'app':
+        if (not re.fullmatch(r'cli_[a-zA-Z0-9]+', cfg['app_id'])
+                or not re.fullmatch(r'oc_[a-zA-Z0-9]+', cfg['chat_id'])
+                or not isinstance(cfg.get('app_secret'), str) or not cfg['app_secret']
+                or 'url' in cfg):
+            raise ValueError('invalid application configuration')
+    elif (cfg.get('mode', 'webhook') != 'webhook' or 'app_secret' in cfg
+          or not re.fullmatch(r'https://open\.feishu\.cn/open-apis/bot/v2/hook/[a-zA-Z0-9_-]+', cfg['url'])):
         raise ValueError('invalid destination')
+    return cfg
+
+
+def feishu_api(path, body=None, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request('https://open.feishu.cn/open-apis/' + path,
+                                 json.dumps(body).encode() if body is not None else None, headers)
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=8) as response:
+        result = json.load(response)
+    if result.get('code') != 0:
+        raise ValueError('Feishu request rejected')
+    return result
+
+
+def app_token(cfg):
+    result = feishu_api('auth/v3/tenant_access_token/internal',
+                        {'app_id': cfg['app_id'], 'app_secret': cfg['app_secret']})
+    token = result['tenant_access_token']
+    if not isinstance(token, str) or not token:
+        raise ValueError('invalid application token')
+    return token
+
+
+def check_destination(cfg, token):
+    group = feishu_api('im/v1/chats/' + cfg['chat_id'], token=token)['data']
+    if group.get('external') is not False or group.get('name') != cfg['chat_name']:
+        raise ValueError('unexpected chat')
+
+
+def notify(text):
+    cfg = load_bot()
+    if cfg.get('mode') == 'app':
+        token = app_token(cfg)
+        check_destination(cfg, token)
+        result = feishu_api('im/v1/messages?receive_id_type=chat_id', {
+            'receive_id': cfg['chat_id'], 'msg_type': 'text',
+            'content': json.dumps({'text': text}, ensure_ascii=False),
+            'uuid': hashlib.sha256((cfg['chat_id'] + text).encode()).hexdigest()[:40],
+        }, token)['data']
+        return bool(result.get('message_id')) and result.get('chat_id') == cfg['chat_id']
     body = message(text, cfg.get('secret'), int(time.time()))
     req = urllib.request.Request(cfg['url'], body, {'Content-Type': 'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=8) as response:
@@ -150,19 +199,31 @@ def notify(text):
 
 def deliver(state, label, issues, now, send):
     before = state.get('announced', [])
-    if issues == before or now < state.get('retry_after', 0):
+    pending = state.get('pending')
+    if not pending and issues == before:
+        state.update(attempts=0, retry_after=0)
         return
-    cleared = sorted(set(before) - set(issues))
-    parts = ['WQT ' + label, datetime.fromtimestamp(now, timezone(timedelta(hours=8))).strftime('%m-%d %H:%M')]
-    if issues:
-        parts.append('故障或预警：' + '、'.join(issues))
+    if now < state.get('retry_after', 0):
+        return
+    if not pending:
+        pending = {'time': now, 'issues': issues}
+        state['pending'] = pending
+    report = pending['issues']
+    cleared = sorted(set(before) - set(report))
+    stamp = datetime.fromtimestamp(pending['time'], timezone(timedelta(hours=8)))
+    parts = ['【伍力全开运维】' + label, stamp.strftime('%Y-%m-%d %H:%M:%S UTC+8')]
+    if report:
+        parts.append('故障或预警：' + '、'.join(report))
     if cleared:
         parts.append('已恢复：' + '、'.join(cleared))
+    if issues != report:
+        parts.append('补报，当前状态：' + ('、'.join(issues) or '已恢复'))
     try:
         ok = send('\n'.join(parts))
     except Exception:
         ok = False
     if ok:
+        state.pop('pending', None)
         state.update(announced=issues, attempts=0, retry_after=0)
     else:
         attempts = state.get('attempts', 0) + 1
