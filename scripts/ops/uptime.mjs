@@ -3,8 +3,12 @@ import { pathToFileURL } from 'node:url';
 
 const scoring = 'https://scoring.ai5000days.com';
 const health = (body) => JSON.parse(body)?.ok === true;
+const film = 'https://www.ai5000days.com/assets/video/immunity-plan-bg.mp4';
 const checks = [
-  ['https://www.ai5000days.com/', body => /<title>[^<]*AI5000天/.test(body) && !/<form\b/i.test(body)],
+  ['https://www.ai5000days.com/', body =>
+    body.includes('<title>数智免疫力计划｜AI5000天 · 数智免疫力计划</title>') &&
+    body.includes('给孩子数智免疫力') && body.includes('assets/video/immunity-plan-bg.mp4') &&
+    !/<(?:form|input|textarea)\b/i.test(body)],
   ['https://admin.ai5000days.com/admin/', body => /<script\b[^>]*src=["'][^"']+\.js["']/i.test(body)],
   [scoring + '/api/cards', body => {
     const cards = JSON.parse(body)?.cards;
@@ -14,6 +18,7 @@ const checks = [
   [scoring + '/player/player.js', (body, type) => /javascript|ecmascript/i.test(type) && /\bimport\s/.test(body)],
   [scoring + '/api/health', health],
   ['https://admin.ai5000days.com/api/health', health],
+  [film],
 ];
 
 export async function probe(request = fetch, timeout = 10000) {
@@ -21,8 +26,19 @@ export async function probe(request = fetch, timeout = 10000) {
     const start = Date.now();
     let result;
     try {
-      const response = await request(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), cache: 'no-store' });
-      if (response.status !== 200) {
+      const response = await request(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), cache: 'no-store',
+        headers: url === film ? { Range: 'bytes=0-31' } : {} });
+      if (url === film) {
+        const range = response.headers.get('content-range') || '';
+        if (response.status !== 206 || !/^bytes 0-31\/\d+$/.test(range) ||
+            !response.headers.get('content-type')?.startsWith('video/mp4')) {
+          await response.body?.cancel();
+          result = 'Invalid video range';
+        } else {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          result = bytes.length === 32 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' ? 'OK' : 'Invalid MP4';
+        }
+      } else if (response.status !== 200) {
         result = 'HTTP ' + response.status;
         await response.body?.cancel();
       } else {
