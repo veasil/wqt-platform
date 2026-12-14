@@ -17,6 +17,8 @@ jobs:
             scripts/ops
             tests/runtime
       - name: Test probes
-        run: node --test tests/runtime/uptime.test.mjs
+        run: |
+          node --test tests/runtime/uptime.test.mjs
+          python3 -B tests/runtime/watch_test.py
       - name: Check public entry points twice on failure
         run: node scripts/ops/uptime.mjs
