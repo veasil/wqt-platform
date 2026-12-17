@@ -6,8 +6,9 @@ const health = (body) => JSON.parse(body)?.ok === true;
 const film = 'https://www.ai5000days.com/assets/video/immunity-plan-bg.mp4';
 const checks = [
   ['https://www.ai5000days.com/', body =>
-    body.includes('<title>数智免疫力计划｜AI5000天 · 数智免疫力计划</title>') &&
-    body.includes('给孩子数智免疫力') && body.includes('assets/video/immunity-plan-bg.mp4') &&
+    body.includes('<title>伍仟天官网｜AI5000天数智免疫力计划 · 儿童数字素养与 AI 教育</title>') &&
+    body.includes('数智风险应对') && body.includes('数智守望者培训') &&
+    body.includes('assets/video/immunity-plan-bg.mp4') &&
     !/<(?:form|input|textarea)\b/i.test(body)],
   ['https://admin.ai5000days.com/admin/', body => /<script\b[^>]*src=["'][^"']+\.js["']/i.test(body)],
   [scoring + '/api/cards', body => {
