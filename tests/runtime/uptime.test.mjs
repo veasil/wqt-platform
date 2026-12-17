@@ -6,7 +6,7 @@ function additional(url) {
   if (url.endsWith('.mp4')) return new Response('0000ftyp' + '0'.repeat(24), {
     status: 206, headers: {'content-type':'video/mp4','content-range':'bytes 0-31/17570179'},
   });
-  if (url === 'https://www.ai5000days.com/') return new Response('<title>数智免疫力计划｜AI5000天 · 数智免疫力计划</title>给孩子数智免疫力 assets/video/immunity-plan-bg.mp4');
+  if (url === 'https://www.ai5000days.com/') return new Response('<title>伍仟天官网｜AI5000天数智免疫力计划 · 儿童数字素养与 AI 教育</title>数智风险应对 数智守望者培训 assets/video/immunity-plan-bg.mp4');
   if (url.endsWith('/admin/')) return new Response('<script src="/admin/assets/app.js"></script>');
   if (url.endsWith('/api/cards')) return Response.json({cards:[{}]});
 }
@@ -59,4 +59,21 @@ test('old homepage and an HTML video fallback must fail even with HTTP 200', asy
   });
   assert.equal(results[0].result, 'Invalid body');
   assert.equal(results.at(-1).result, 'Invalid video range');
+});
+
+test('reject the previous plan, missing sections, missing film and data collection', async () => {
+  const home = await additional('https://www.ai5000days.com/').text();
+  for (const html of [
+    '<title>数智免疫力计划｜AI5000天 · 数智免疫力计划</title>给孩子数智免疫力 assets/video/immunity-plan-bg.mp4',
+    home.replace('伍仟天官网', '旧官网'),
+    home.replace('数智风险应对', ''),
+    home.replace('数智守望者培训', ''),
+    home.replace('assets/video/immunity-plan-bg.mp4', ''),
+    home + '<form></form>',
+    home + '<input />',
+    home + '<textarea></textarea>',
+  ]) {
+    const results = await probe(async () => new Response(html));
+    assert.equal(results[0].result, 'Invalid body');
+  }
 });
