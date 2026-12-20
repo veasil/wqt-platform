@@ -1011,25 +1011,12 @@
         return;
       }
 
-      let sessionData;
-      try {
-        sessionData = await api(`api/game/session/${sessionId}`);
-      } catch (e) {
-        // sessionId 可能已失效，尝试 fallback 到最近一局
-        setSessionId(null);
-        const last = await api("api/game/last-session");
-        sessionId = last?.session?.id || null;
-        if (!sessionId) {
-          renderStatus(target, "暂无可复盘的游戏记录。");
-          return;
-        }
-        setSessionId(sessionId);
-        sessionData = await api(`api/game/session/${sessionId}`);
-      }
+      // A session selected in this tab must never silently become another session.
+      const sessionData = await api(`api/game/session/${sessionId}`);
       const session = sessionData.session;
       const events = sessionData.events || [];
-      if (!session) {
-        renderStatus(target, "未找到对应的游戏记录。");
+      if (!session || Number(session.id) !== Number(sessionId)) {
+        renderStatus(target, "未找到对应的游戏记录，未生成复盘报告。");
         return;
       }
 
