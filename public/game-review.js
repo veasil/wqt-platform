@@ -202,17 +202,19 @@
 
   // 五维伍力轴 & 五类风险轴（与海报参考图一致）
   const ABILITY_AXES = ["安全力", "脑波力", "实感力", "创心力", "沟通力"];
-  const RISK_AXES = ["身体安全", "心理安全", "社交安全", "经济安全", "社会安全"];
+  const RISK_AXES = ["身体安全", "心理安全", "社交安全", "经济安全", "数字权益"];
 
   // 把卡牌的 safety_type 文案归一到 5 类风险轴；命中不了就返回 null
   function normalizeRiskAxis(raw) {
-    const s = String(raw || "");
+    const s = String(raw ?? "").trim();
     if (!s) return null;
+    if (RISK_AXES.includes(s)) return s;
+    if (s === "数字权益安全") return "数字权益";
     if (/身体|人身|健康|生理/.test(s)) return "身体安全";
     if (/心理|情绪|精神|心灵/.test(s)) return "心理安全";
     if (/社交|交友|社会交往|人际|网络社交/.test(s)) return "社交安全";
     if (/经济|财产|金钱|财务|消费|诈骗|钱/.test(s)) return "经济安全";
-    if (/社会|公共|法律|规则|公德/.test(s)) return "社会安全";
+    // Legacy 社会安全 is not synonymous with 数字权益.
     // 精确匹配兜底
     if (RISK_AXES.includes(s)) return s;
     return null;
@@ -221,12 +223,13 @@
   // 本地计算两组雷达数据：
   //  · 伍力召唤（ability）：每个维度显示「自己的分数」——优先监督模式各维度实际得分
   //    (scoreDetails.actual)，拿不到则回退「attributeDelta 正向累计」。
-  //  · 风险遭遇（risk）：按 safetyType 计数，全 0 则回退 LLM 估算分布。
+  //  · 风险遭遇（risk）：按已记录的 safetyType 计数，未知不猜测。
   //  （综合百分制是单独的一个总分 overallRate，不在这里按维度拆。）
-  function computeRadars(data, llmRiskRadar) {
+  function computeRadars(data) {
     const ability = {};
     ABILITY_AXES.forEach((k) => (ability[k] = 0));
     const risk = {};
+    let unknownRiskCount = 0;
     RISK_AXES.forEach((k) => (risk[k] = 0));
 
     const scoreDetails = data.session && data.session.scoreDetails;
@@ -252,6 +255,7 @@
       }
       const axis = normalizeRiskAxis(card.safetyType);
       if (axis) risk[axis] += 1;
+      else unknownRiskCount += 1;
     });
     if (!useActual) {
       (data.skills || []).forEach((skill) => {
@@ -263,20 +267,15 @@
       });
     }
 
-    // 风险数据若本地全为 0（老对局无 safetyType），回退到 LLM 给的分布
-    const riskSum = RISK_AXES.reduce((s, k) => s + risk[k], 0);
-    if (riskSum === 0 && llmRiskRadar && typeof llmRiskRadar === "object") {
-      RISK_AXES.forEach((k) => {
-        risk[k] = Number(llmRiskRadar[k] || 0);
-      });
-    }
-
-    return { ability, risk };
+    return { ability, risk, unknownRiskCount };
   }
 
   // 生成结构化复盘 JSON 的 prompt（对应海报 01/02/03/04/05 板块）
   function buildStructuredPrompt(data) {
+    const {risk, unknownRiskCount} = computeRadars(data);
     const payload = {
+      observedRiskCounts: risk,
+      unknownRiskCount,
       location: data.session.location,
       players: formatPlayers(data.session.players),
       mode: data.session.mode,
@@ -325,7 +324,6 @@
       '    "experienced": "用2-3句话讲小伍这一轮大致经历了什么（场景化、口语化）",',
       '    "summary": "一句话本轮结论（25字内，朗朗上口）"',
       "  },",
-      '  "riskRadar": {"身体安全":数字,"心理安全":数字,"社交安全":数字,"经济安全":数字,"社会安全":数字},',
       '  "riskComment": "针对本轮风险遭遇的一句话点评（30字内）",',
       '  "abilityComment": "针对本轮伍力调动的一句话点评（30字内）",',
       '  "story": {',
@@ -342,7 +340,7 @@
       "}",
       "```",
       "要求：",
-      "- riskRadar：按卡牌 safetyType 估算本轮各类风险出现的相对强度（0-5 的整数即可），无法判断时给 0。",
+      "- riskComment：只依据 observedRiskCounts；unknownRiskCount 大于 0 时不要推断缺失风险类别。",
       "- story.paragraphs：这是报告的核心，必须写得详实丰满。【至少 8-14 个自然段、合计不少于 1500 字】。",
       "  篇幅的丰满必须来自把每张卡的真实字段讲透——每张卡数据都给了：情境(event)、所选选项(optionText)、该选项后果(consequence)、伍力增减(delta 的具体数值)、小伍选它的理由(chosenReason)、以及未选选项(alternatives)。",
       "  按卡牌顺序逐关展开：交代情境 → 小伍怎么想（用 chosenReason）→ 选了什么 → 后果如何（用 consequence）→ 伍力具体怎么变（点出 delta 的力与数值，如『安全力+2』）→ 必要时对比『本可以怎么选』。",
@@ -507,7 +505,9 @@
     const paras = Array.isArray(story.paragraphs) ? story.paragraphs : (story.paragraphs ? [String(story.paragraphs)] : []);
     const pactItems = Array.isArray(pact.items) ? pact.items : [];
 
-    const riskSvg = radarSvg(RISK_AXES, (radars && radars.risk) || {}, "#5b8def");
+    const unknownRiskCount = radars?.unknownRiskCount || 0;
+    const knownRiskCount = Object.values(radars?.risk || {}).reduce((sum, count) => sum + count, 0);
+    const riskSvg = knownRiskCount ? radarSvg(RISK_AXES, (radars && radars.risk) || {}, "#5b8def") : '';
     const abilitySvg = radarSvg(ABILITY_AXES, (radars && radars.ability) || {}, "#ffb020");
     const abilitySub = "调动了哪些能力？";
 
@@ -688,8 +688,9 @@
       <div class="section">
         <div class="sec-head"><span class="sec-no">02</span>
           <span class="sec-title">风险遭遇</span><span class="sec-sub">遇到了哪些风险？</span></div>
-        ${riskSvg}
-        <div class="comment">${E(s.riskComment || "")}</div>
+        ${riskSvg || '<div class="comment">暂无已记录类别，无法绘制风险雷达。</div>'}
+        ${unknownRiskCount ? `<div class="comment">${unknownRiskCount} 张卡的类别未记录或无法识别。</div>` : ""}
+        <div class="comment">${knownRiskCount ? E(s.riskComment || "") : ""}</div>
       </div>
       <div class="section">
         <div class="sec-head"><span class="sec-no">03</span>
@@ -961,7 +962,7 @@
     structured.pact = structured.pact || {};
 
     status("正在汇总伍力与风险雷达…", 45);
-    const radars = computeRadars(reviewData, structured.riskRadar);
+    const radars = computeRadars(reviewData);
 
     // 卡面条带与品牌 banner 素材先并行抓取（本地很快）
     const facesP = collectCardFaces(reviewData.cards);
